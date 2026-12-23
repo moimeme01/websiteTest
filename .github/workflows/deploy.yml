@@ -1,55 +1,78 @@
 name: Deploy to Mac Nginx
 
+# A push to main updates only the parts whose files changed.
+# To update a part by hand: Actions > Deploy to Mac Nginx > Run workflow.
 on:
   push:
     branches: [ main ]
+  workflow_dispatch:
+    inputs:
+      part:
+        description: Which part to update
+        type: choice
+        default: studyTracker
+        options: [ studyTracker, homepage, portfolio, streaming, studUPMock, everything ]
 
 jobs:
-  deploy:
+  changes:
+    name: Find what changed
     runs-on: ubuntu-latest
+    outputs:
+      homepage: ${{ steps.find.outputs.homepage }}
+      portfolio: ${{ steps.find.outputs.portfolio }}
+      streaming: ${{ steps.find.outputs.streaming }}
+      studUPMock: ${{ steps.find.outputs.studUPMock }}
+      studyTracker: ${{ steps.find.outputs.studyTracker }}
 
     steps:
       - name: Checkout
         uses: actions/checkout@v4
-
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
         with:
-          node-version: '20'
-          cache: 'npm'
-          cache-dependency-path:  |
-            portfolio/package-lock.json
-            streaming/package-lock.json
-            studUPMock/package-lock.json
+          fetch-depth: 0
 
-      - name: Build portfolio app
+      - name: Compare with the previous push
+        id: find
+        env:
+          EVENT: ${{ github.event_name }}
+          CHOICE: ${{ inputs.part }}
+          BEFORE: ${{ github.event.before }}
+          AFTER: ${{ github.sha }}
         run: |
-          cd portfolio
-          npm ci
-          npm run build
+          flag() { echo "$1=$2" | tee -a "$GITHUB_OUTPUT"; }
 
-      - name: Build streaming app
-        run: |
-          cd streaming
-          npm ci
-          npm run build
-      
-      - name: Build studUPMock frontend
-        run: |
-          cd studUPMock
-          npm ci
-          npm run build
+          # Started by hand: update only the part that was chosen.
+          if [ "$EVENT" = "workflow_dispatch" ]; then
+            for part in homepage portfolio streaming studUPMock studyTracker; do
+              if [ "$CHOICE" = "everything" ] || [ "$CHOICE" = "$part" ]; then flag "$part" true; else flag "$part" false; fi
+            done
+            exit 0
+          fi
 
-      - name: Prepare backend directory
-        uses: appleboy/ssh-action@v1.2.0
-        with:
-          host: ${{ secrets.DEPLOY_HOST }}
-          username: ${{ secrets.DEPLOY_USER }}
-          port: 2222
-          key: ${{ secrets.DEPLOY_KEY }}
-          script: |
-            mkdir -p /Users/thibault/apps/studUPMock-backend
-            mkdir -p /Users/thibault/www/websiteTest-deploy/studUPMock
+          # Started by a push: update the parts whose files changed in this push.
+          if git cat-file -e "$BEFORE^{commit}" 2>/dev/null; then
+            FILES="$(git diff --name-only --no-renames "$BEFORE" "$AFTER")"
+          else
+            echo "No earlier version to compare with: updating everything."
+            FILES="$(git ls-files)"
+          fi
+          changed() { if grep -q "$2" <<< "$FILES"; then flag "$1" true; else flag "$1" false; fi; }
+          changed homepage     '^index\.html$'
+          changed portfolio    '^portfolio/'
+          changed streaming    '^streaming/'
+          changed studUPMock   '^studUPMock/'
+          changed studyTracker '^studyTracker/'
+
+  homepage:
+    name: Homepage
+    needs: changes
+    if: needs.changes.outputs.homepage == 'true'
+    runs-on: ubuntu-latest
+    concurrency:
+      group: ${{ needs.changes.outputs.homepage == 'true' && 'deploy-homepage' || format('skip-homepage-{0}', github.run_id) }}
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
 
       - name: Deploy root index.html
         uses: easingthemes/ssh-deploy@v5.1.0
@@ -67,6 +90,31 @@ jobs:
             echo "Deploying to $TARGET"
           SSH_CMD_ARGS: "-o StrictHostKeyChecking=no"
 
+  portfolio:
+    name: Portfolio
+    needs: changes
+    if: needs.changes.outputs.portfolio == 'true'
+    runs-on: ubuntu-latest
+    concurrency:
+      group: ${{ needs.changes.outputs.portfolio == 'true' && 'deploy-portfolio' || format('skip-portfolio-{0}', github.run_id) }}
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: 'npm'
+          cache-dependency-path: portfolio/package-lock.json
+
+      - name: Build portfolio app
+        run: |
+          cd portfolio
+          npm ci
+          npm run build
+
       - name: Deploy portfolio via rsync over SSH
         uses: easingthemes/ssh-deploy@v5.1.0
         with:
@@ -82,7 +130,32 @@ jobs:
             ls -la
             echo "Deploying to $TARGET"
           SSH_CMD_ARGS: "-o StrictHostKeyChecking=no"
-      
+
+  streaming:
+    name: Streaming
+    needs: changes
+    if: needs.changes.outputs.streaming == 'true'
+    runs-on: ubuntu-latest
+    concurrency:
+      group: ${{ needs.changes.outputs.streaming == 'true' && 'deploy-streaming' || format('skip-streaming-{0}', github.run_id) }}
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: 'npm'
+          cache-dependency-path: streaming/package-lock.json
+
+      - name: Build streaming app
+        run: |
+          cd streaming
+          npm ci
+          npm run build
+
       - name: Deploy streaming via rsync over SSH
         uses: easingthemes/ssh-deploy@v5.1.0
         with:
@@ -98,7 +171,43 @@ jobs:
             ls -la
             echo "Deploying to $TARGET"
           SSH_CMD_ARGS: "-o StrictHostKeyChecking=no"
-      
+
+  studUPMock:
+    name: studUPMock
+    needs: changes
+    if: needs.changes.outputs.studUPMock == 'true'
+    runs-on: ubuntu-latest
+    concurrency:
+      group: ${{ needs.changes.outputs.studUPMock == 'true' && 'deploy-studUPMock' || format('skip-studUPMock-{0}', github.run_id) }}
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: 'npm'
+          cache-dependency-path: studUPMock/package-lock.json
+
+      - name: Build studUPMock frontend
+        run: |
+          cd studUPMock
+          npm ci
+          npm run build
+
+      - name: Prepare backend directory
+        uses: appleboy/ssh-action@v1.2.0
+        with:
+          host: ${{ secrets.DEPLOY_HOST }}
+          username: ${{ secrets.DEPLOY_USER }}
+          port: 2222
+          key: ${{ secrets.DEPLOY_KEY }}
+          script: |
+            mkdir -p /Users/thibault/apps/studUPMock-backend
+            mkdir -p /Users/thibault/www/websiteTest-deploy/studUPMock
+
       - name: Deploy studup via rsync over SSH
         uses: easingthemes/ssh-deploy@v5.1.0
         with:
@@ -165,3 +274,79 @@ jobs:
             echo "--- Testing FastAPI import ---"
             .venv/bin/python -c \
               "from main import app; print('FastAPI import OK')"
+
+  studyTracker:
+    name: Study tracker
+    needs: changes
+    if: needs.changes.outputs.studyTracker == 'true'
+    runs-on: ubuntu-latest
+    concurrency:
+      group: ${{ needs.changes.outputs.studyTracker == 'true' && 'deploy-studyTracker' || format('skip-studyTracker-{0}', github.run_id) }}
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Prepare study tracker directory
+        uses: appleboy/ssh-action@v1.2.0
+        with:
+          host: ${{ secrets.DEPLOY_HOST }}
+          username: ${{ secrets.DEPLOY_USER }}
+          port: 2222
+          key: ${{ secrets.DEPLOY_KEY }}
+          script: |
+            mkdir -p /Users/thibault/apps/studyTracker-build
+
+      - name: Upload study tracker source
+        uses: easingthemes/ssh-deploy@v5.1.0
+        with:
+          SSH_PRIVATE_KEY: ${{ secrets.DEPLOY_KEY }}
+          REMOTE_HOST: ${{ secrets.DEPLOY_HOST }}
+          REMOTE_USER: ${{ secrets.DEPLOY_USER }}
+          REMOTE_PORT: 2222
+          SOURCE: "studyTracker/"
+          TARGET: /Users/thibault/apps/studyTracker-build/
+          EXCLUDE: "/data/,/node_modules/,/.next/"
+          ARGS: "-rlgoDzvc -i --delete"
+          SSH_CMD_ARGS: "-o StrictHostKeyChecking=no"
+
+      - name: Build and restart study tracker
+        uses: appleboy/ssh-action@v1.2.0
+        with:
+          host: ${{ secrets.DEPLOY_HOST }}
+          username: ${{ secrets.DEPLOY_USER }}
+          port: 2222
+          key: ${{ secrets.DEPLOY_KEY }}
+          command_timeout: 25m
+          script: |
+            set -eu
+            export PATH="$HOME/node22/bin:$PATH"
+            BUILD="$HOME/apps/studyTracker-build"
+            LIVE="$HOME/apps/studyTracker"
+            PLIST="/Library/LaunchDaemons/com.thibault.studytracker.plist"
+
+            test -f "$PLIST" || { echo "The start-up file is missing: $PLIST"; exit 1; }
+
+            echo "--- Building next to the running app ---"
+            cd "$BUILD"
+            npm ci
+            npm run build
+
+            echo "--- Copying the new version (data/ is never touched) ---"
+            rsync -a --delete --exclude=/data --exclude=/server.log "$BUILD/" "$LIVE/"
+
+            echo "--- Restarting (launchd starts it again by itself) ---"
+            OLD="$(lsof -nP -tiTCP:3000 -sTCP:LISTEN || true)"
+            if [ -n "$OLD" ]; then echo "$OLD" | xargs kill; fi
+
+            for i in $(seq 1 30); do
+              sleep 2
+              NEW="$(lsof -nP -tiTCP:3000 -sTCP:LISTEN || true)"
+              if [ -n "$NEW" ] && [ "$NEW" != "$OLD" ] && curl -fsS -o /dev/null http://127.0.0.1:3000/studyTracker/login; then
+                echo "Study tracker is running"
+                exit 0
+              fi
+            done
+            echo "The study tracker did not start again. Last lines of its log:"
+            tail -20 "$LIVE/server.log"
+            exit 1
