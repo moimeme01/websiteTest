@@ -1,6 +1,7 @@
 "use client";
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { usePathname, useRouter } from "next/navigation";
+import type { Status } from "@/lib/social";
 import { api, isOffline } from "@/lib/client";
 
 export type TimerState = {
@@ -22,6 +23,8 @@ type FlyDir = "in" | "out";
 type Ctx = {
   timer: TimerState;
   elapsed: number;
+  /** My session as my friends see it on my plane, or null without one. */
+  myStatus: Status | null;
   busy: boolean;
   /** True while the zoom transition between the dashboard and focus mode plays. */
   flying: boolean;
@@ -304,7 +307,11 @@ export default function TimerProvider({ user, children }: { user: string; childr
   );
 
   const flying = flyState !== null;
-  const value = useMemo(() => ({ timer, elapsed, busy, online, waiting, act, reload, fly, flying }), [timer, elapsed, busy, online, waiting, act, reload, fly, flying]);
+  const myStatus = useMemo<Status | null>(
+    () => (timer.state === "running" || timer.state === "paused" ? { kind: timer.state === "running" ? "studying" : "break", course: null, ms: base.ms + (timer.state === "running" ? Math.max(0, Date.now() - base.at) : 0), seen: null } : null),
+    [timer.state, base],
+  );
+  const value = useMemo(() => ({ timer, elapsed, myStatus, busy, online, waiting, act, reload, fly, flying }), [timer, elapsed, myStatus, busy, online, waiting, act, reload, fly, flying]);
   return (
     <TimerCtx.Provider value={value}>
       {children}

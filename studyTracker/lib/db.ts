@@ -1,6 +1,7 @@
 import Database from "better-sqlite3";
 import fs from "node:fs";
 import path from "node:path";
+import { ISLANDS } from "@/config/islands";
 
 /**
  * SQLite database, shared by all accounts. The file lives in ./data/airport.db
@@ -127,6 +128,13 @@ function migrate(db: Database.Database) {
     // Last sign of life from the page while the timer runs, to offer a choice after a long gap.
     if (!hasColumn(db, "sessions", "ping_at")) db.exec("ALTER TABLE sessions ADD COLUMN ping_at TEXT");
 
+    // 0 while the plane is still in the air: its place is reserved, but nobody sees it yet.
+    if (!hasColumn(db, "visits", "arrived")) db.exec("ALTER TABLE visits ADD COLUMN arrived INTEGER NOT NULL DEFAULT 1");
+
+    // Every account has its own island: a shape (config/islands.ts) and a seed for its coast.
+    if (!hasColumn(db, "users", "island_shape")) db.exec("ALTER TABLE users ADD COLUMN island_shape INTEGER; ALTER TABLE users ADD COLUMN island_seed INTEGER");
+    giveIslands(db);
+
     if (!hasTable(db, "settings") || !hasColumn(db, "settings", "user_id")) {
       const old = hasTable(db, "settings");
       if (old) db.exec("ALTER TABLE settings RENAME TO settings_old");
@@ -180,4 +188,19 @@ export function saveAppSettings(patch: Partial<AppSettings>) {
 export function logEvent(kind: string, who: string, detail = "") {
   const r = db().prepare("INSERT INTO events (at, kind, who, detail) VALUES (?, ?, ?, ?)").run(nowIso(), kind, who.slice(0, 60), detail.slice(0, 200));
   if (Number(r.lastInsertRowid) % 50 === 0) db().prepare("DELETE FROM events WHERE id <= ?").run(Number(r.lastInsertRowid) - 1000);
+}
+
+/** Draw a random island for every account that has none, among the shapes the fewest people have. */
+export function giveIslands(db: Database.Database) {
+  const waiting = db.prepare("SELECT id FROM users WHERE island_shape IS NULL ORDER BY is_demo, id").all() as { id: number }[];
+  if (!waiting.length) return;
+  const used = ISLANDS.map(() => 0);
+  for (const u of db.prepare("SELECT island_shape AS s FROM users WHERE island_shape IS NOT NULL").all() as { s: number }[]) if (u.s in used) used[u.s]++;
+  for (const { id } of waiting) {
+    const least = Math.min(...used);
+    const free = used.flatMap((n, i) => (n === least ? [i] : []));
+    const shape = free[Math.floor(Math.random() * free.length)];
+    used[shape]++;
+    db.prepare("UPDATE users SET island_shape = ?, island_seed = ? WHERE id = ?").run(shape, Math.floor(Math.random() * 1e6), id);
+  }
 }

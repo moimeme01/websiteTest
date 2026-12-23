@@ -1,10 +1,10 @@
 "use client";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Iso, ISLAND_PS, drawCastShadow, drawPlane, getModel, renderIsland, renderIslandLayers, snapAlpha, withOutline, type IslandGeo } from "@/lib/iso";
+import StatusTag from "./StatusTag";
 import { planFlight, type Flight, type Phase, type PlacedGeo } from "@/lib/flight";
 import { liveryFor } from "@/config/airlines";
 import type { GatePlane, Status, WorldAirport } from "@/lib/social";
-import { fmtDuration } from "@/lib/time";
 
 /**
  * The world view: one sea, one island per friend, yours in the middle. The
@@ -547,11 +547,7 @@ export default function WorldMap({ airports, plane, flight, onArrived, onPick, s
             >
               <span className="world-tag">
                 <b>{p.a.me ? "You" : p.a.name}</b>
-                <span className={`st ${st.kind}`}>
-                  {st.kind === "studying" ? "⚑ " : ""}
-                  {STATUS[st.kind]}
-                  {st.kind === "studying" && st.since && ` · ${fmtDuration(Date.now() - Date.parse(st.since), { zero: "now" })}`}
-                </span>
+                <StatusTag status={st} today={p.a.todayMs} short />
               </span>
             </button>
           );

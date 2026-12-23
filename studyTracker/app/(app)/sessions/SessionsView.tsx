@@ -2,7 +2,6 @@
 import { useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { BASE_PATH } from "@/config/base-path";
 import type { Session } from "@/lib/data";
 import { api, fromLocalInput, toLocalInput } from "@/lib/client";
 import { fmtDate, fmtDuration, fmtTime } from "@/lib/time";
@@ -96,7 +95,7 @@ export default function SessionsView({ sessions, courses, activities, filter, pa
   return (
     <div className="split">
       <div className="wide col">
-        <form className="card toolbar" action={`${BASE_PATH}/sessions`} method="get">
+        <form className="card toolbar" action="/sessions" method="get">
           <label className="field">
             Search
             <input className="in" name="q" defaultValue={filter.q} placeholder="Notes, course, activity" />

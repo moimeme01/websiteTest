@@ -4,7 +4,7 @@
  * `refreshDemo` writes the sessions they "did" since the last call, and leaves
  * a running timer when they are studying right now.
  */
-import { db, logEvent, nowIso } from "./db";
+import { db, giveIslands, logEvent, nowIso } from "./db";
 import { saveSettings } from "./data";
 import { addDays, dayKey, weekStart } from "./time";
 import { DEMO_FRIENDS, type DemoFriend } from "@/config/demo-friends";
@@ -38,8 +38,12 @@ function blocksOf(f: DemoFriend, day: number): Block[] {
   let left = (f.hours / 5.6) * mood * (wd >= 5 ? 0.7 : 1.05) * (0.7 + rnd(`${id}|d`) * 0.6) * 60;
   let t = day * DAY - f.tz * 60 * MIN + (f.wake + rnd(`${id}|s`) * 2) * 60 * MIN;
   const close = day * DAY - f.tz * 60 * MIN + 23.5 * 60 * MIN;
+  // Many days have an evening part too, so somebody is studying at almost any hour.
+  const evening = rnd(`${id}|eve`) < 0.65 ? day * DAY - f.tz * 60 * MIN + (17.3 + rnd(`${id}|es`) * 2.6) * 60 * MIN : 0;
+  const before = left < 150 ? 0 : left < 260 ? 1 : 2; // blocks before the evening
   const out: Block[] = [];
   for (let i = 0; left > 15 && t < close && i < 9; i++) {
+    if (i === before && evening > t) t = evening;
     const len = Math.round(Math.min(left, 45 + rnd(`${id}|l${i}`) * 100, (close - t) / MIN));
     if (len < 10) break;
     out.push({
@@ -117,6 +121,7 @@ export function addDemoFriends(uid: number) {
         let open = addDays(weekStart(today), -7 * (f.weeks - 1));
         if (open < firstMonday && weekStart(today) >= firstMonday) open = firstMonday;
         const id = Number(d.prepare("INSERT INTO users (username, name, is_demo, created_at, last_seen_at) VALUES (?, ?, 1, ?, ?)").run(f.username, f.name, open.toISOString(), new Date(Date.now() - rnd(`${f.username}|seen`) * 30 * 60 * MIN).toISOString()).lastInsertRowid);
+        giveIslands(d);
         row = { id, is_demo: 1 };
         for (const [n, c] of f.courses) d.prepare("INSERT INTO courses (user_id, name, color, created_at) VALUES (?, ?, ?, ?)").run(id, n, c, nowIso());
         for (const n of ACTIVITIES) d.prepare("INSERT INTO activities (user_id, name, created_at) VALUES (?, ?, ?)").run(id, n, nowIso());
@@ -145,12 +150,12 @@ export function removeDemoFriends() {
 /** An example friend parks at your gate for ten minutes (to try the host side of a visit). */
 export function sendDemoVisitor(uid: number) {
   const pool = db()
-    .prepare("SELECT u.id, u.name, u.username FROM users u JOIN friendships f ON (f.from_id = u.id AND f.to_id = ?) OR (f.to_id = u.id AND f.from_id = ?) WHERE u.is_demo = 1 AND f.accepted = 1 AND u.id NOT IN (SELECT user_id FROM sessions WHERE end_at IS NULL AND user_id IS NOT NULL)")
-    .all(uid, uid) as { id: number; name: string; username: string }[];
+    .prepare("SELECT u.id, u.name, u.username FROM users u JOIN friendships f ON (f.from_id = u.id AND f.to_id = ?) OR (f.to_id = u.id AND f.from_id = ?) WHERE u.is_demo = 1 AND f.accepted = 1 AND u.id NOT IN (SELECT user_id FROM sessions WHERE end_at IS NULL AND user_id IS NOT NULL) AND u.id NOT IN (SELECT host_id FROM visits WHERE visitor_id = ? AND until > ?)")
+    .all(uid, uid, uid, Date.now()) as { id: number; name: string; username: string }[];
   const v = pool[Math.floor(Math.random() * pool.length)];
   if (!v) return null;
   const now = Date.now();
-  db().prepare("INSERT OR REPLACE INTO visits (visitor_id, host_id, since, until) VALUES (?, ?, ?, ?)").run(v.id, uid, now, now + 10 * MIN);
+  db().prepare("INSERT OR REPLACE INTO visits (visitor_id, host_id, since, until, arrived) VALUES (?, ?, ?, ?, 1)").run(v.id, uid, now, now + 10 * MIN);
   db().prepare("INSERT INTO messages (from_id, to_id, text, at) VALUES (?, ?, ?, ?)").run(v.id, uid, "Hi! I just landed next to you. Nice plane.", now + 3000);
   return v.name;
 }

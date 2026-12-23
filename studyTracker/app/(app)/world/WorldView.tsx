@@ -2,29 +2,23 @@
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import WorldMap, { type FlightPlan } from "@/components/WorldMap";
+import StatusTag from "@/components/StatusTag";
 import PlaneThumb from "@/components/PlaneThumb";
 import { useSocial } from "@/components/SocialProvider";
 import { api } from "@/lib/client";
-import type { Person, Status, WorldAirport } from "@/lib/social";
-import { fmtAgo, fmtDuration } from "@/lib/time";
-
-export function statusText(s: Status) {
-  const time = s.since ? fmtDuration(Date.now() - Date.parse(s.since), { zero: "just started" }) : "";
-  if (s.kind === "studying") return `Studying${s.course ? ` ${s.course}` : ""} · ${time}`;
-  if (s.kind === "break") return `On a break${s.course ? ` from ${s.course}` : ""}`;
-  if (s.kind === "online") return "Online";
-  return s.seen ? `Seen ${fmtAgo(new Date(s.seen))}` : "Away";
-}
+import type { Person, WorldAirport } from "@/lib/social";
+import { fmtDuration } from "@/lib/time";
 
 const ORDER = { studying: 0, break: 1, online: 2, away: 3 };
 
 export default function WorldView({ airports, requests, username }: { airports: WorldAirport[]; requests: { incoming: Person[]; outgoing: Person[] }; username: string }) {
   const router = useRouter();
-  const { reload } = useSocial();
+  const { reload, visitors, incoming } = useSocial();
   const [sel, setSel] = useState<string | null>(null);
   const [flight, setFlight] = useState<FlightPlan | null>(null);
   const [find, setFind] = useState("");
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const [leaving, setLeaving] = useState(false);
   const [drop, setDrop] = useState<string | null>(null);
   const me = airports[0];
   const friends = airports.slice(1);
@@ -54,7 +48,24 @@ export default function WorldView({ airports, requests, username }: { airports: 
       return r.result === "accepted" ? "You are now friends. Their airport is on the map." : "Request sent. Their airport appears when they accept.";
     });
   const remove = (who: string, text: string) => act(async () => (await api(`/api/friends/${encodeURIComponent(who)}`, "DELETE", {}), setDrop(null), setSel(null), text));
-  const visit = (who: string) => {
+  // Friends whose plane is at my gate, or on the way to it: we meet there. (Example friends fly home to receive you.)
+  const guests = [...visitors, ...incoming].filter((v) => !v.demo).map((v) => v.username);
+  const meet = (who: string) => router.push(`/?meet=${encodeURIComponent(who)}`);
+  const visit = async (who: string) => {
+    if (leaving) return;
+    setLeaving(true);
+    setMsg(null);
+    try {
+      // The friend may have taken off to me a moment ago. Then I stay home.
+      if ((await api<{ host: boolean }>(`/api/gate/${encodeURIComponent(who)}`, "POST", { depart: true })).host) {
+        reload();
+        return meet(who);
+      }
+    } catch (e) {
+      return setMsg({ ok: false, text: (e as Error).message });
+    } finally {
+      setLeaving(false);
+    }
     router.prefetch(`/world/${encodeURIComponent(who)}`);
     setSel(who);
     setFlight({ from: username, to: who });
@@ -81,7 +92,8 @@ export default function WorldView({ airports, requests, username }: { airports: 
               </button>
             </div>
             <div className="row wrap" style={{ gap: 6 }}>
-              <span className={`st ${picked.status.kind}`}>{statusText(picked.status)}</span>
+              <StatusTag status={picked.status} />
+              <span className="st">Today {fmtDuration(picked.todayMs, { zero: "0h" })}</span>
               {picked.demo && <span className="chip">Example</span>}
               {picked.plane.war && <span className="chip war">{picked.plane.war.period}</span>}
             </div>
@@ -95,9 +107,19 @@ export default function WorldView({ airports, requests, username }: { airports: 
                 </div>
               </div>
             </div>
-            <button type="button" className="btn go" onClick={() => visit(picked.username)}>
-              Fly to {picked.name.split(" ")[0]}
-            </button>
+            {guests.includes(picked.username) ? (
+              <>
+                <p style={{ margin: 0, lineHeight: 1.45 }}>{incoming.some((v) => v.username === picked.username) ? "Their plane is on the way to you." : "Their plane is parked at your gate."}</p>
+                <button type="button" className="btn go" onClick={() => meet(picked.username)}>
+                  Meet at your gate
+                </button>
+              </>
+            ) : (
+              <button type="button" className="btn go" disabled={leaving} onClick={() => visit(picked.username)}>
+                Fly to {picked.name.split(" ")[0]}
+              </button>
+            )}
+            {msg && !msg.ok && <p className="error" style={{ margin: 0 }}>{msg.text}</p>}
           </section>
         )}
       </div>
@@ -123,6 +145,7 @@ export default function WorldView({ airports, requests, username }: { airports: 
                     <th>Name</th>
                     <th>Now</th>
                     <th>Plane this week</th>
+                    <th style={{ textAlign: "right" }}>Today</th>
                     <th style={{ textAlign: "right" }}>Week</th>
                     <th />
                   </tr>
@@ -142,7 +165,7 @@ export default function WorldView({ airports, requests, username }: { airports: 
                           </div>
                         </td>
                         <td>
-                          <span className={`st ${f.status.kind}`}>{statusText(f.status)}</span>
+                          <StatusTag status={f.status} />
                         </td>
                         <td>
                           {f.plane.className ?? "None yet"}
@@ -153,6 +176,9 @@ export default function WorldView({ airports, requests, username }: { airports: 
                           )}
                         </td>
                         <td className="num" style={{ textAlign: "right", whiteSpace: "nowrap" }}>
+                          {fmtDuration(f.todayMs, { zero: "0h" })}
+                        </td>
+                        <td className="num" style={{ textAlign: "right", whiteSpace: "nowrap" }}>
                           {fmtDuration(f.plane.hoursMs, { zero: "0h" })}
                         </td>
                         <td>
@@ -160,8 +186,8 @@ export default function WorldView({ airports, requests, username }: { airports: 
                             <button type="button" className="btn ghost sm" onClick={() => (drop === f.username ? remove(f.username, `${f.name} is no longer your friend.`) : setDrop(f.username))} style={{ borderColor: "transparent", color: drop === f.username ? "var(--danger)" : "var(--muted)" }}>
                               {drop === f.username ? "Click again to remove" : "Remove"}
                             </button>
-                            <button type="button" className="btn sm" onClick={() => visit(f.username)} disabled={!!flight}>
-                              Visit
+                            <button type="button" className="btn sm" onClick={() => (guests.includes(f.username) ? meet(f.username) : visit(f.username))} disabled={!!flight || leaving}>
+                              {guests.includes(f.username) ? "Meet" : "Visit"}
                             </button>
                           </div>
                         </td>

@@ -1,6 +1,5 @@
 "use client";
 import { useState } from "react";
-import { BASE_PATH } from "@/config/base-path";
 import type { Settings } from "@/lib/data";
 import { api } from "@/lib/client";
 import { MIN_PASSWORD } from "@/config/accounts";
@@ -30,7 +29,7 @@ export default function Account({ account, settings }: { account: AccountInfo; s
             {account.admin ? "Admin" : "Member"} since {fmtDate(new Date(account.since))}. Friends add you with this username.
           </div>
         </div>
-        <button className="btn ghost" type="button" style={{ alignSelf: "flex-start" }} onClick={async () => { await api("/api/auth/logout", "POST", {}).catch(() => {}); window.location.assign(`${BASE_PATH}/login`); }}>
+        <button className="btn ghost" type="button" style={{ alignSelf: "flex-start" }} onClick={async () => { await api("/api/auth/logout", "POST", {}).catch(() => {}); window.location.assign("/login"); }}>
           Log out
         </button>
         <span className="lbl">A running session goes on while you are logged out.</span>
@@ -43,7 +42,7 @@ export default function Account({ account, settings }: { account: AccountInfo; s
         </p>
         <label className="check">
           <input type="checkbox" checked={studying} onChange={(e) => { setStudying(e.target.checked); put({ shareStudying: e.target.checked }); }} />
-          Show the flag on my plane while I study
+          Show the follow-me car with my timer next to my plane while I study
         </label>
         <label className="check">
           <input type="checkbox" checked={course} disabled={!studying} onChange={(e) => { setCourse(e.target.checked); put({ shareCourse: e.target.checked }); }} />
@@ -120,7 +119,7 @@ export default function Account({ account, settings }: { account: AccountInfo; s
               e.preventDefault();
               del.run(async () => {
                 await api("/api/account", "DELETE", { password: gone });
-                window.location.assign(`${BASE_PATH}/login`);
+                window.location.assign("/login");
               }, "Deleted");
             }}
           >

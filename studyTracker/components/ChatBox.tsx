@@ -18,7 +18,7 @@ export default function ChatBox({ name, messages, typing, studying, error, send 
         <h2 style={{ margin: 0 }}>Gate chat</h2>
         <span className="lbl">Only you and {first}</span>
       </div>
-      {studying && <div className="chat-note">⚑ {first} is studying. Keep it short, they may answer at the break.</div>}
+      {studying && <div className="chat-note">{first} is studying. Keep it short, they may answer at the break.</div>}
       <div className="chat-list" ref={list} role="log" aria-live="polite">
         {messages.length === 0 && !typing && <p className="lbl">Say hello: your message appears over your plane, on both screens.</p>}
         {messages.map((m) => (

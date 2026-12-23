@@ -1,7 +1,6 @@
 "use client";
 import Link from "next/link";
-import { useState } from "react";
-import { BASE_PATH } from "@/config/base-path";
+import { useEffect, useState } from "react";
 import { api } from "@/lib/client";
 import { MIN_PASSWORD } from "@/config/accounts";
 import PlaneThumb from "@/components/PlaneThumb";
@@ -28,6 +27,24 @@ export default function AuthForm({ mode, first, oldSessions = 0, needCode, close
   const [busy, setBusy] = useState(false);
   const isNew = mode === "register";
 
+  // Sign up: say if the username is free, shortly after the last key.
+  const [check, setCheck] = useState<{ state: "free" | "taken" | "invalid"; message: string; idea?: string } | null>(null);
+  useEffect(() => {
+    setCheck(null);
+    const u = username.trim();
+    if (!isNew || closed || !u) return;
+    let old = false;
+    const id = setTimeout(async () => {
+      // No answer: no message. The server checks again when the account is created.
+      const r = await api<typeof check>(`/api/auth/username?u=${encodeURIComponent(u)}`).catch(() => null);
+      if (!old) setCheck(r);
+    }, 350);
+    return () => {
+      old = true;
+      clearTimeout(id);
+    };
+  }, [username, isNew, closed]);
+
   async function submit(e: React.FormEvent) {
     e.preventDefault();
     setBusy(true);
@@ -36,7 +53,7 @@ export default function AuthForm({ mode, first, oldSessions = 0, needCode, close
       await api(`/api/auth/${mode}`, "POST", isNew ? { username, name, password, code, remember } : { username, password, remember });
       // A running session is still in the database: go straight back to it.
       const timer = await api<{ state: string }>("/api/timer").catch(() => ({ state: "idle" }));
-      window.location.assign(BASE_PATH + (timer.state === "running" || timer.state === "paused" ? "/focus" : "/"));
+      window.location.assign(timer.state === "running" || timer.state === "paused" ? "/focus" : "/");
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not connect");
       setBusy(false);
@@ -77,8 +94,18 @@ export default function AuthForm({ mode, first, oldSessions = 0, needCode, close
             <label className="field">
               Username
               {isNew && <span className="hint">Friends find you with it. Letters, numbers, dots and dashes.</span>}
-              <input className="in" value={username} onChange={(e) => setUsername(e.target.value)} autoComplete="username" autoCapitalize="none" spellCheck={false} maxLength={20} required autoFocus={!isNew} />
+              <input className="in" value={username} onChange={(e) => setUsername(e.target.value)} autoComplete="username" autoCapitalize="none" spellCheck={false} maxLength={20} required autoFocus={!isNew} aria-describedby={isNew ? "name-check" : undefined} aria-invalid={check ? check.state !== "free" : undefined} />
             </label>
+            {isNew && (
+              <div id="name-check" className={`name-check ${check?.state ?? ""}`} role="status">
+                {check?.message}
+                {check?.idea && (
+                  <button type="button" className="link" onClick={() => setUsername(check.idea!)}>
+                    Use {check.idea}
+                  </button>
+                )}
+              </div>
+            )}
             <label className="field">
               Password
               {isNew && <span className="hint">At least {MIN_PASSWORD} characters.</span>}
@@ -104,7 +131,7 @@ export default function AuthForm({ mode, first, oldSessions = 0, needCode, close
                 {error}
               </div>
             )}
-            <button className="btn go" disabled={busy}>
+            <button className="btn go" disabled={busy || (isNew && check?.state === "taken")}>
               {busy ? "One moment…" : isNew ? "Create account" : "Log in"}
             </button>
           </>

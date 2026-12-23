@@ -10,7 +10,7 @@ Needs Node.js 20 or newer.
 
 ```bash
 npm install
-npm run dev        # then open http://localhost:3000/studyTracker
+npm run dev        # then open http://localhost:3000
 ```
 
 For a faster, production-like run:
@@ -85,9 +85,14 @@ npm run reset-password -- your-username
 
 **Friends** in the menu opens the world map. Add someone by username; once they accept, their island appears. Click
 it and your plane of the week taxis, takes off, lands there and parks at the next gate. Messages show above both planes
-and a STUDYING flag flies on the plane of whoever has a session running. The friend sees your plane next to theirs on their
-dashboard. Friends see your airport, planes and hours, never your notes. The flag and the course name can be hidden in
+and whoever has a session running gets a yellow follow-me car next to their plane, with the live timer on its board. On the map, each island shows the running timer, or the hours of today. The friend sees your plane next to theirs on their
+dashboard. Friends see your airport, planes and hours, never your notes. The car and the course name can be hidden in
 **Settings → Account**.
+
+**Two friends who visit each other at the same time** meet at one gate. The first to take off is the visitor. The other one
+stays home as the host: "Visit" becomes "Meet" for a friend who is at your gate or on the way, and if both press the button at the same
+moment, the server lets only one plane leave and sends the other person to their own dashboard. When the visitor flies home, either
+of them can visit again. The rule is `goTo` in `lib/social.ts`.
 
 The first account starts with 14 invented friends, written in `config/demo-friends.ts`. They study at their own times
 (from their profile, no server job needed) and send short automatic answers. Remove them or bring them back on the
@@ -101,8 +106,6 @@ nobody), an announcement for everybody's dashboard, the example friends, a copy 
 The page never shows notes or messages, but the downloaded database contains everything, so keep it private.
 
 ## Put it online
-
-The app is served under `/studyTracker`. To change that, see `config/base-path.ts`.
 
 - **Create your own account before the site is public**, because the first account becomes the admin. Then choose
   who can join on the Admin page (an invite code is a good start).
@@ -119,7 +122,8 @@ The app is served under `/studyTracker`. To change that, see `config/base-path.t
 - Each month is a round satellite around its terminal (lettered A, B, C… through the year).
 - Each week is one gate on the satellite of its Monday's month, with one plane.
 - The current week's gate shows the plane you have reached so far, finished and painted. It takes off on Sunday at 23:59, or earlier if you use **End week early**.
-- The Airport page only shows what you have built: the weeks since your first session, up to this week. Other terminals and future satellites stay hidden until their first week arrives. The island grows with the airport and the view fits it automatically.
+- The Airport page only shows what you have built: the weeks since your first session, up to this week. Other terminals and future satellites stay hidden until their first week arrives. The view fits the island automatically.
+- Every account has its own island: one of the 14 shapes of `config/islands.ts`, drawn at random when the account is created (the shapes the fewest people have come first), and kept for good. The land has room for all the terminals that are open. It only gets bigger when a new terminal opens; from the second terminal on there is a second runway.
 - Zoom with the + / − buttons (or Ctrl/⌘ + scroll, or a pinch), drag to move around, and press the frame button to fit everything again.
 
 ## Dashboard: your gate
@@ -255,8 +259,11 @@ lib/stats.ts         numbers for the dashboard, analytics and courses pages
 lib/iso.ts           the isometric pixel-art renderer: island, thumbnails, text
 lib/plane.ts         the plane models: round fuselage, wings, engines, tail, gear,
                      real door / cargo positions (planeDoors) and shape test (planeHit)
-lib/gate.ts          the gate scene, for one plane or two (terminal, bridges, vehicles, flag)
+lib/gate.ts          the gate scene, for one plane or two (terminal, bridges, vehicles)
 lib/gate-swap.ts     the film when a bigger plane takes the gate
+lib/island.ts        the land: coast, beaches, runways (config/islands.ts holds the shapes)
+lib/island-draw.ts   draws the land and its sights (volcano, villages, boats, trees)
+lib/studying.ts      the follow-me car of whoever is studying
 lib/flight.ts        the path and speed of the flight between two islands
 lib/hangar.ts        the animated hangar scene of focus mode
 lib/build.ts         turns this week's hours into build pieces
