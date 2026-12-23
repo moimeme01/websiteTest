@@ -2,6 +2,7 @@
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useTimer } from "./TimerProvider";
+import { BASE_PATH } from "@/config/base-path";
 import { api } from "@/lib/client";
 import { fmtDuration, fmtTime } from "@/lib/time";
 
@@ -60,7 +61,7 @@ export default function SessionGuard({ username, name }: { username: string; nam
           </label>
           {error && <div className="error">{error}</div>}
           <div className="between" style={{ alignItems: "center" }}>
-            <a href="/login" className="lbl">
+            <a href={`${BASE_PATH}/login`} className="lbl">
               Use another account
             </a>
             <button className="btn" disabled={busy}>

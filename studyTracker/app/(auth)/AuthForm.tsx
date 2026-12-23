@@ -1,6 +1,7 @@
 "use client";
 import Link from "next/link";
 import { useEffect, useState } from "react";
+import { BASE_PATH } from "@/config/base-path";
 import { api } from "@/lib/client";
 import { MIN_PASSWORD } from "@/config/accounts";
 import PlaneThumb from "@/components/PlaneThumb";
@@ -53,7 +54,7 @@ export default function AuthForm({ mode, first, oldSessions = 0, needCode, close
       await api(`/api/auth/${mode}`, "POST", isNew ? { username, name, password, code, remember } : { username, password, remember });
       // A running session is still in the database: go straight back to it.
       const timer = await api<{ state: string }>("/api/timer").catch(() => ({ state: "idle" }));
-      window.location.assign(timer.state === "running" || timer.state === "paused" ? "/focus" : "/");
+      window.location.assign(BASE_PATH + (timer.state === "running" || timer.state === "paused" ? "/focus" : "/"));
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not connect");
       setBusy(false);
