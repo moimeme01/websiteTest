@@ -10,7 +10,7 @@ Needs Node.js 20 or newer.
 
 ```bash
 npm install
-npm run dev        # then open http://localhost:3000
+npm run dev        # then open http://localhost:3000/studyTracker
 ```
 
 For a faster, production-like run:
@@ -106,6 +106,8 @@ nobody), an announcement for everybody's dashboard, the example friends, a copy 
 The page never shows notes or messages, but the downloaded database contains everything, so keep it private.
 
 ## Put it online
+
+The app is served under `/studyTracker`. To change that, see `config/base-path.ts`.
 
 - **Create your own account before the site is public**, because the first account becomes the admin. Then choose
   who can join on the Admin page (an invite code is a good start).

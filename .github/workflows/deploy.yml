@@ -332,6 +332,23 @@ jobs:
             npm ci
             npm run build
 
+            echo "--- Testing the new version on port 3999, with an empty test database ---"
+            TESTDIR="$(mktemp -d)"
+            AIRPORT_DB="$TESTDIR/test.db" node node_modules/next/dist/bin/next start -H 127.0.0.1 -p 3999 > "$TESTDIR/log" 2>&1 &
+            TESTPID=$!
+            GOOD=no
+            for i in $(seq 1 15); do
+              sleep 2
+              if curl -fsSL -o /dev/null http://127.0.0.1:3999/studyTracker/login 2>/dev/null; then GOOD=yes; break; fi
+            done
+            kill "$TESTPID" 2>/dev/null || true
+            if [ "$GOOD" = no ]; then
+              echo "The new version does not answer at /studyTracker. The live version was not changed."
+              echo "Check basePath in studyTracker/next.config.ts. Last lines of the test:"
+              tail -20 "$TESTDIR/log"
+              exit 1
+            fi
+
             echo "--- Copying the new version (data/ is never touched) ---"
             rsync -a --delete --exclude=/data --exclude=/server.log "$BUILD/" "$LIVE/"
 

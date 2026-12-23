@@ -3,6 +3,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useSocial } from "./SocialProvider";
 import { useTimer } from "./TimerProvider";
+import { BASE_PATH } from "@/config/base-path";
 import { api } from "@/lib/client";
 
 export function PlaneIcon({ size = 22 }: { size?: number }) {
@@ -90,7 +91,7 @@ export default function Sidebar({ name, admin }: { name: string; admin: boolean 
   const logout = async () => {
     if (live && !window.confirm("Your session keeps running while you are logged out. Log out?")) return;
     await api("/api/auth/logout", "POST", {}).catch(() => {});
-    window.location.assign("/login");
+    window.location.assign(`${BASE_PATH}/login`);
   };
   return (
     <nav className="sidebar" aria-label="Main">

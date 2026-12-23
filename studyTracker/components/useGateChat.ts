@@ -1,5 +1,6 @@
 "use client";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { BASE_PATH } from "@/config/base-path";
 import { api } from "@/lib/client";
 import type { ChatMessage, Status } from "@/lib/social";
 
@@ -55,7 +56,7 @@ export function useGateChat(username: string | null, parked: boolean, start?: St
     };
     beat();
     const id = setInterval(beat, EVERY_MS);
-    const leave = () => parked && navigator.sendBeacon(`/api/gate/${encodeURIComponent(username)}`, new Blob([JSON.stringify({ leave: true })], { type: "application/json" }));
+    const leave = () => parked && navigator.sendBeacon(`${BASE_PATH}/api/gate/${encodeURIComponent(username)}`, new Blob([JSON.stringify({ leave: true })], { type: "application/json" }));
     window.addEventListener("pagehide", leave);
     return () => {
       clearInterval(id);

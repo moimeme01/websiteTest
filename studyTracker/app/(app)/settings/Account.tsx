@@ -1,5 +1,6 @@
 "use client";
 import { useState } from "react";
+import { BASE_PATH } from "@/config/base-path";
 import type { Settings } from "@/lib/data";
 import { api } from "@/lib/client";
 import { MIN_PASSWORD } from "@/config/accounts";
@@ -29,7 +30,7 @@ export default function Account({ account, settings }: { account: AccountInfo; s
             {account.admin ? "Admin" : "Member"} since {fmtDate(new Date(account.since))}. Friends add you with this username.
           </div>
         </div>
-        <button className="btn ghost" type="button" style={{ alignSelf: "flex-start" }} onClick={async () => { await api("/api/auth/logout", "POST", {}).catch(() => {}); window.location.assign("/login"); }}>
+        <button className="btn ghost" type="button" style={{ alignSelf: "flex-start" }} onClick={async () => { await api("/api/auth/logout", "POST", {}).catch(() => {}); window.location.assign(`${BASE_PATH}/login`); }}>
           Log out
         </button>
         <span className="lbl">A running session goes on while you are logged out.</span>
@@ -119,7 +120,7 @@ export default function Account({ account, settings }: { account: AccountInfo; s
               e.preventDefault();
               del.run(async () => {
                 await api("/api/account", "DELETE", { password: gone });
-                window.location.assign("/login");
+                window.location.assign(`${BASE_PATH}/login`);
               }, "Deleted");
             }}
           >

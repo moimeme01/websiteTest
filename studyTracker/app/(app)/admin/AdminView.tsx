@@ -2,6 +2,7 @@
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
+import { BASE_PATH } from "@/config/base-path";
 import { api } from "@/lib/client";
 import type { adminOverview, AdminUser } from "@/lib/admin";
 import type { AppSettings } from "@/lib/db";
@@ -288,7 +289,7 @@ export default function AdminView({ me, users, overview, app, version, now }: Pr
             <p className="lbl" style={{ margin: 0 }}>
               One file with every account. Keep it private: put it back as data/airport.db to restore.
             </p>
-            <a className="btn ghost" href="/api/admin/backup" style={{ alignSelf: "flex-start" }}>
+            <a className="btn ghost" href={`${BASE_PATH}/api/admin/backup`} style={{ alignSelf: "flex-start" }}>
               Download the database
             </a>
           </section>
