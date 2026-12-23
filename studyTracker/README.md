@@ -1,0 +1,269 @@
+# Airport · study tracker
+
+Track your study hours. Every week (Monday 00:00 to Sunday 23:59) builds one plane at its gate on a pixel-art airport island. The more you study, the bigger the plane. A week with no study leaves a surprise at its gate.
+
+Everyone has their own account and airport, and can fly to their friends' airports. Runs with Next.js and one SQLite file, on your computer or on a server.
+
+## Run it
+
+Needs Node.js 20 or newer.
+
+```bash
+npm install
+npm run dev        # then open http://localhost:3000/studyTracker
+```
+
+For a faster, production-like run:
+
+```bash
+npm run build
+npm start
+```
+
+The first launch asks you to create an account. **The first account is the admin**, and it takes over the sessions you saved before version 3. Your island starts with foundations only, and the airport "opens" on the Monday of the week you first launch it (earlier weeks are never turned into wrecks).
+
+## Where your data lives
+
+- Database: `data/airport.db` (created automatically).
+- To use another file, set `AIRPORT_DB`, e.g. `AIRPORT_DB=./data/other.db npm run dev`.
+- Back up from **Settings → Data** (CSV export or full JSON backup, which you can restore).
+
+### Updating the code without losing your data
+
+Your data is only in the `data/` folder. The code zips never contain a `data/` folder, so a new version can't overwrite it.
+
+1. Optional safety net: **Settings → Data → Full backup (JSON)**.
+2. Stop the app (Ctrl+C in the terminal).
+3. Unzip the new version into a new folder, then copy your old `data/` folder into it.
+   (Unzipping straight over the old folder also works.)
+4. Run `npm install`, then `npm run dev` as usual.
+
+**Coming from version 2:** the first start copies your database to `data/airport-before-v3.db`, then adds the
+accounts. Create your account in the app: it receives all your sessions, courses and settings.
+
+When a new version needs a change to the database, it updates the tables itself on start, keeping your sessions.
+
+### Preview with demo data
+
+This fills a **separate** demo database and never touches `data/airport.db`:
+
+```bash
+AIRPORT_DB=./data/demo.db npm run seed:demo
+AIRPORT_DB=./data/demo.db npm run dev
+```
+
+Then create any account in the app: it receives the demo sessions.
+
+Add `DEMO_WEEKS=2` to the seed command to get only last week and this week, like a fresh start.
+
+## Accounts and logins
+
+Each account has its own sessions, courses, settings and airport. The times are in `config/accounts.ts`:
+
+| | Default |
+|---|---|
+| Logged out after this long without opening the app | 30 days |
+| Same, with "Keep me logged in" not ticked | 24 hours, or when the browser closes |
+| Password asked again whatever happens | 180 days |
+| Extra time when a login would end during a session | 24 hours |
+
+An open page renews the login, so you are not logged out in the middle of a session.
+
+**A running session lives in the database, not in the page.** It goes on when the connection drops, the page
+closes, the computer restarts or you log out. Start, pause and stop also work without connection: they are kept in the
+browser with their real time and sent when the connection is back. If the app was closed for more than 10 minutes
+during a session, it asks whether you were still studying, so forgotten timers don't add hours.
+
+**Forgot a password?** The admin makes a temporary one on the Admin page. If you are the admin, run this in the
+app folder:
+
+```bash
+npm run reset-password -- your-username
+```
+
+## Friends and the world map
+
+**Friends** in the menu opens the world map. Add someone by username; once they accept, their island appears. Click
+it and your plane of the week taxis, takes off, lands there and parks at the next gate. Messages show above both planes
+and a STUDYING flag flies on the plane of whoever has a session running. The friend sees your plane next to theirs on their
+dashboard. Friends see your airport, planes and hours, never your notes. The flag and the course name can be hidden in
+**Settings → Account**.
+
+The first account starts with 14 invented friends, written in `config/demo-friends.ts`. They study at their own times
+(from their profile, no server job needed) and send short automatic answers. Remove them or bring them back on the
+Admin page.
+
+## Admin page
+
+Only for admins: accounts in use, study hours per day, running sessions, accounts (temporary password, log out
+everywhere, stop a forgotten timer, make admin, switch off, delete), who can create an account (anyone, invite code,
+nobody), an announcement for everybody's dashboard, the example friends, a copy of the database and an activity log.
+The page never shows notes or messages, but the downloaded database contains everything, so keep it private.
+
+## Put it online
+
+The app is served under `/studyTracker`. To change that, see `config/base-path.ts`.
+
+- **Create your own account before the site is public**, because the first account becomes the admin. Then choose
+  who can join on the Admin page (an invite code is a good start).
+- Use a host with a disk that stays (a small server or a container with a volume). Hosts that erase files at each
+  deploy would erase `data/`.
+- Run `npm run build` and `npm start` behind HTTPS. The proxy (Caddy, nginx…) must pass `Host`, `X-Forwarded-Proto` and set
+  `X-Forwarded-For` itself, so that wrong-password limits work per visitor.
+- Set the time zone of the server, e.g. `TZ=Europe/Brussels`: weeks and days follow the server's clock.
+- Run one copy of the app only, and download the database from the Admin page now and then.
+
+## How the airport works
+
+- One island per school year, with 3 terminals: T1 Sep–Jan, T2 Feb–Jun, T3 Jul–Aug. Dates are editable per year in **Settings → Airport**.
+- Each month is a round satellite around its terminal (lettered A, B, C… through the year).
+- Each week is one gate on the satellite of its Monday's month, with one plane.
+- The current week's gate shows the plane you have reached so far, finished and painted. It takes off on Sunday at 23:59, or earlier if you use **End week early**.
+- The Airport page only shows what you have built: the weeks since your first session, up to this week. Other terminals and future satellites stay hidden until their first week arrives. The island grows with the airport and the view fits it automatically.
+- Zoom with the + / − buttons (or Ctrl/⌘ + scroll, or a pinch), drag to move around, and press the frame button to fit everything again.
+
+## Dashboard: your gate
+
+The big scene in the middle of the dashboard shows what you have **achieved** this week: the plane of the class you reached, parked nose-in at a curved gate of the satellite (the same round building you see on the Airport page), with the gate name, a docking display showing the plane type and a departure screen. The next plane is built in the hangar (focus mode); the bar under the scene shows its progress.
+
+The gate is laid out like a real one: passengers board through the left doors (bridges or stairs), catering, baggage, fuel and toilet service work from the right side, the tug waits at the nose for push-back, the red line marks where vehicles may park, and a service road runs along the terminal under the bridges. The equipment grows with the plane:
+
+| Class | Hours | Seats | At the gate |
+|---|---|---|---|
+| Bush plane | 0h+ | 3 | Walk-out stand, hand ladder, baggage trolley, fuel cart |
+| Turboprop | 5h+ | 70 | Painted walkway, rear airstairs, baggage cart, ground power, fuel truck |
+| Regional jet | 15h+ | 90 | Two stair trucks, belt loader, baggage train, push-back tug |
+| Airliner | 25h+ | 180 | 1 jet bridge, 2 belt loaders, baggage trains, catering, fuel truck, toilet service |
+| Jumbo jet: 747 | 35h+ | 410 | 2 jet bridges, container loaders and dollies, 2 catering trucks, hydrant fuel, conditioned air |
+| Jumbo jet: A380 | 35h+ | 550 | 3 jet bridges (one to the upper deck), upper-deck catering, 2 hydrant dispensers |
+
+The jumbo class picks its model per week among the 747 family and the A380 double-decker.
+
+The equipment list is `GATE_KIT` in `lib/gate.ts`. Stairs, bridges and trucks are
+placed from the plane's real door and cargo positions (`planeDoors` in `lib/plane.ts`,
+scaled from the airport planning manuals), and each one is checked against the
+plane's shape so nothing ever sits on a wing, an engine or the tailplane. When a
+truck stands in front of the plane but under a tailplane or wing, it is drawn in
+front and only that plane part is put back over it. While
+the week runs, the gate screen and the Departures board show BOARDING.
+
+### A new week at the gate
+
+On the first visit of a new week the dashboard plays a short film (about 8 seconds,
+Skip button in the corner): last week's plane is pushed back and taxis away, its
+trucks drive off, the camera turns to the new gate, and the ground services park in
+the painted waiting area of the new stand. The stand stays empty until the first
+session of the week is saved. Then the new plane taxis in and the stairs, fuel truck
+and loaders drive from the waiting area to it. With "reduce motion" switched on in
+your system, the films are skipped. The timings are at the top of `components/Gate.tsx`.
+
+### A bigger plane is finished
+
+While a session runs, the gate keeps the plane of your saved hours. Only the hangar (focus mode) and the bar under the
+gate follow the running session. When you save the session and it finished a bigger plane, the dashboard plays a film
+of about 35 seconds (Skip button in the corner): the trucks and jet bridges leave, the camera moves back to show the
+runway, a tug pushes the old plane back and drives away, the plane taxis and takes off, the new one lands and taxis to
+the gate, the camera comes back and the trucks drive to it. If you save the session from another page, the film waits for your next visit to the
+dashboard. The steps and their durations are in `planSwap` in `lib/gate-swap.ts`.
+
+## Blocus periods: war mode
+
+Settings → Airport → **Blocus periods** lets you add up to six periods (for example
+the three blocuses of the year). For each one you give the dates, a country, its three
+flag colours (they make the roundel) and the army branches, one per line. Every week
+that touches a blocus flies for the next branch in the list, in turn.
+
+During a blocus the airport becomes an air base:
+
+- Planes are military, still picked by level: trainers and spotters at level 1,
+  tactical transports with rear ramps at level 2, jet fighters at level 3, early
+  warning, tankers and bombers at level 4, strategic airlifters at level 5. They wear
+  the branch's paint (grey for the air force, blue-grey for the navy, olive camouflage
+  for the army, dark for special forces) with your country's roundels and fin flash.
+- The island, the gate and the hangar get a drab war skin: sandbags, a radar, the
+  flag on the roof, "STAND", "SORTIE" and "SCRAMBLE" on the signs, crews in uniform.
+- The ground kit changes: crew ladders and stairs, ramps with forklifts and pallets,
+  munitions trailers for the fighters. No jet bridges.
+- The Departures board shows the branch and SCRAMBLE / ON MISSION.
+
+When the blocus is over the airport goes back to peace, but the planes and gates of
+those weeks stay military, also the weeks that were only partly in the blocus. On the
+Airport page they keep a drab stand with sandbags and a flag, and their side of the
+satellite stays camouflaged. A period you add for past dates changes those weeks too.
+Removing a period that has already started keeps its weeks military; it moves to a
+small list under the periods, where "Back to civilian planes" undoes it.
+
+The military models are `WAR_MODELS` in `config/plane-models.ts`; branch colours are
+in `lib/war.ts`. Settings → Hangar shows them under "War mode hangar".
+
+## Analytics calendars
+
+The three year calendars show one square per day, with weeks as columns. **Study hours** and
+**Sessions per day** are coloured from your own average per study day (days without study
+don't count): light shades are days up to your average, dark shades are days with more than
+your average. The scale moves with your average as you save sessions. **Main course of each
+day** uses the course colours. The shades and steps are in `lib/heat.ts`.
+
+## What's new
+
+After an update, the app shows once what the new version brings. Once closed, it does not come back until the next version. The text lives in
+`config/whats-new.ts`; add an entry at the top for each new version.
+
+## Focus mode: the hangar
+
+- Pressing **Start session** flies you into the construction site (zoom + clouds). **Stop & save** flies you back to the dashboard, then asks for the course and notes. Esc or the Dashboard button goes back without stopping the timer.
+- While you study, the hangar assembles the **next** plane class. The hours to that class are cut into pieces of about one hour (0 → 5h to the Turboprop = 5 pieces, 5 → 15h to the Regional jet = 10 pieces). Each piece adds parts: landing gear, nose, centre and rear fuselage, wings, tail, engines, cockpit and windows, then paint.
+- The crane lowers the next piece as you get through the hour. The build sheet on the right lists every step and the time to the next piece.
+- The plane you already earned this week waits outside at the terminal stand. Passengers walk behind the glass, ground vehicles drive around and a plane takes off now and then.
+- The sky follows your local time (dawn, day, dusk, night). Everything pauses with the Pause button.
+
+## Airlines and registrations
+
+Every plane gets an operator and a Belgian-style registration (OO-XXX), picked from its week so it never changes. Small piston planes fly for a club, freighters for a cargo company, the rest for an airline. The names are made up. Edit or add them in `config/airlines.ts`.
+
+## Editing the plane steps
+
+Open `config/planes.ts`. Each class has a name, the minimum weekly hours, and a drawing size (1–5):
+
+```ts
+export const PLANE_CLASSES: PlaneClass[] = [
+  { id: "bush", name: "Bush plane", minHours: 0, size: 1 },
+  { id: "turboprop", name: "Turboprop", minHours: 5, size: 2 },
+  ...
+];
+```
+
+You can also override the thresholds without touching code in **Settings → Airport**.
+Other defaults (terminal dates, goals) are in `config/airport.ts`.
+
+## Project map
+
+```
+app/(app)/           pages (Dashboard, Focus, Sessions, Airport, Friends, Analytics, Courses, Settings, Admin)
+app/(auth)/          log in and create an account
+app/api/             JSON routes used by the pages; each one checks the login (lib/api.ts)
+components/          shared UI (menu, timer, end-session dialog, world map, shared gate, chat, charts)
+config/              plane classes and models, airlines, airport defaults, accounts, example friends  ← edit these
+lib/db.ts            SQLite connection, tables and updates from older versions
+lib/auth.ts          passwords and logins
+lib/data.ts          sessions, timer, courses, settings of one user
+lib/social.ts        friends, visits and chat
+lib/demo.ts          the example friends' life
+lib/admin.ts         numbers for the Admin page
+lib/airport.ts       turns sessions into terminals → satellites → gates → planes
+lib/stats.ts         numbers for the dashboard, analytics and courses pages
+lib/iso.ts           the isometric pixel-art renderer: island, thumbnails, text
+lib/plane.ts         the plane models: round fuselage, wings, engines, tail, gear,
+                     real door / cargo positions (planeDoors) and shape test (planeHit)
+lib/gate.ts          the gate scene, for one plane or two (terminal, bridges, vehicles, flag)
+lib/gate-swap.ts     the film when a bigger plane takes the gate
+lib/flight.ts        the path and speed of the flight between two islands
+lib/hangar.ts        the animated hangar scene of focus mode
+lib/build.ts         turns this week's hours into build pieces
+scripts/             demo data for previews, password reset
+```
+
+
+## Hangar in Settings
+
+Settings → Hangar lists every plane model of every class (the Airport page shows only the ones you own).

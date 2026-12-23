@@ -1,0 +1,183 @@
+import Database from "better-sqlite3";
+import fs from "node:fs";
+import path from "node:path";
+
+/**
+ * SQLite database, shared by all accounts. The file lives in ./data/airport.db
+ * (override with the AIRPORT_DB environment variable).
+ *
+ * Every study row (courses, activities, sessions, settings) belongs to one
+ * user through `user_id`. Rows from versions before 3.0 have no owner yet:
+ * the first account that is created takes them over (see lib/auth.ts).
+ */
+export const DB_PATH = process.env.AIRPORT_DB || path.join(process.cwd(), "data", "airport.db");
+
+declare global {
+  // eslint-disable-next-line no-var
+  var __airportDb: Database.Database | undefined;
+}
+
+function open(): Database.Database {
+  fs.mkdirSync(path.dirname(DB_PATH), { recursive: true });
+  const db = new Database(DB_PATH);
+  db.pragma("journal_mode = WAL");
+  db.pragma("busy_timeout = 5000");
+  try {
+    migrate(db);
+  } catch (e) {
+    db.close();
+    throw e;
+  }
+  db.pragma("foreign_keys = ON");
+  return db;
+}
+
+const hasTable = (db: Database.Database, t: string) => !!db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?").get(t);
+const hasColumn = (db: Database.Database, t: string, c: string) => (db.pragma(`table_info(${t})`) as { name: string }[]).some((x) => x.name === c);
+
+function migrate(db: Database.Database) {
+  // Before 3.0 the file held one person's data. Keep a copy before changing it.
+  if (hasTable(db, "sessions") && !hasColumn(db, "sessions", "user_id")) {
+    const copy = DB_PATH.replace(/(\.db)?$/, "-before-v3.db");
+    if (!fs.existsSync(copy)) db.prepare("VACUUM INTO ?").run(copy);
+  }
+  db.transaction(() => {
+    db.exec(`
+      CREATE TABLE IF NOT EXISTS users (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        username TEXT NOT NULL UNIQUE COLLATE NOCASE,
+        name TEXT NOT NULL,
+        pass_hash TEXT NOT NULL DEFAULT '',        -- empty: nobody can log in (example friends)
+        role TEXT NOT NULL DEFAULT 'user',         -- 'admin' or 'user'
+        disabled INTEGER NOT NULL DEFAULT 0,
+        is_demo INTEGER NOT NULL DEFAULT 0,        -- example friend
+        must_change INTEGER NOT NULL DEFAULT 0,    -- logged in with a temporary password
+        created_at TEXT NOT NULL,
+        last_seen_at TEXT
+      );
+      CREATE TABLE IF NOT EXISTS logins (
+        token_hash TEXT PRIMARY KEY,               -- the token itself is only in the browser's cookie
+        user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        remember INTEGER NOT NULL DEFAULT 1,
+        device TEXT NOT NULL DEFAULT '',
+        created_at INTEGER NOT NULL,
+        used_at INTEGER NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS idx_logins_user ON logins(user_id);
+
+      CREATE TABLE IF NOT EXISTS courses (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        name TEXT NOT NULL,
+        color TEXT NOT NULL,
+        archived INTEGER NOT NULL DEFAULT 0,
+        created_at TEXT NOT NULL
+      );
+      CREATE TABLE IF NOT EXISTS activities (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        name TEXT NOT NULL,
+        created_at TEXT NOT NULL
+      );
+      CREATE TABLE IF NOT EXISTS sessions (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        course_id INTEGER REFERENCES courses(id) ON DELETE SET NULL,
+        activity_id INTEGER REFERENCES activities(id) ON DELETE SET NULL,
+        notes TEXT NOT NULL DEFAULT '',
+        start_at TEXT NOT NULL,
+        end_at TEXT,                 -- NULL while the timer runs
+        paused_ms INTEGER NOT NULL DEFAULT 0,
+        paused_at TEXT,              -- set while paused
+        needs_details INTEGER NOT NULL DEFAULT 0, -- 1 = stopped, waiting for the end-session dialog
+        created_at TEXT NOT NULL
+      );
+
+      CREATE TABLE IF NOT EXISTS friendships (
+        from_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, -- who asked
+        to_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        accepted INTEGER NOT NULL DEFAULT 0,
+        created_at TEXT NOT NULL,
+        PRIMARY KEY (from_id, to_id)
+      );
+      CREATE INDEX IF NOT EXISTS idx_friend_to ON friendships(to_id);
+      CREATE TABLE IF NOT EXISTS visits (
+        visitor_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE, -- a plane is at one gate at a time
+        host_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        since INTEGER NOT NULL,
+        until INTEGER NOT NULL       -- pushed forward while the visitor's page is open
+      );
+      CREATE INDEX IF NOT EXISTS idx_visits_host ON visits(host_id);
+      CREATE TABLE IF NOT EXISTS messages (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        from_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        to_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        text TEXT NOT NULL,
+        at INTEGER NOT NULL          -- in the future while an example friend is "typing"
+      );
+      CREATE INDEX IF NOT EXISTS idx_messages_pair ON messages(from_id, to_id, at);
+      CREATE TABLE IF NOT EXISTS app_settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+      CREATE TABLE IF NOT EXISTS events (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        at TEXT NOT NULL,
+        kind TEXT NOT NULL,
+        who TEXT NOT NULL DEFAULT '',
+        detail TEXT NOT NULL DEFAULT ''
+      );
+    `);
+    for (const t of ["courses", "activities", "sessions"])
+      if (!hasColumn(db, t, "user_id")) db.exec(`ALTER TABLE ${t} ADD COLUMN user_id INTEGER REFERENCES users(id) ON DELETE CASCADE`);
+    // Last sign of life from the page while the timer runs, to offer a choice after a long gap.
+    if (!hasColumn(db, "sessions", "ping_at")) db.exec("ALTER TABLE sessions ADD COLUMN ping_at TEXT");
+
+    if (!hasTable(db, "settings") || !hasColumn(db, "settings", "user_id")) {
+      const old = hasTable(db, "settings");
+      if (old) db.exec("ALTER TABLE settings RENAME TO settings_old");
+      db.exec(`
+        CREATE TABLE settings (
+          user_id INTEGER REFERENCES users(id) ON DELETE CASCADE,
+          key TEXT NOT NULL,
+          value TEXT NOT NULL
+        );
+        CREATE UNIQUE INDEX idx_settings_user_key ON settings(user_id, key);
+      `);
+      if (old) db.exec("INSERT INTO settings (key, value) SELECT key, value FROM settings_old; DROP TABLE settings_old;");
+    }
+    db.exec(`
+      DROP INDEX IF EXISTS idx_sessions_start;
+      CREATE INDEX IF NOT EXISTS idx_sessions_user ON sessions(user_id, start_at);
+      CREATE INDEX IF NOT EXISTS idx_courses_user ON courses(user_id);
+      CREATE INDEX IF NOT EXISTS idx_activities_user ON activities(user_id);
+    `);
+  })();
+}
+
+export function db(): Database.Database {
+  if (!globalThis.__airportDb) globalThis.__airportDb = open();
+  return globalThis.__airportDb;
+}
+
+export const nowIso = () => new Date().toISOString();
+
+/* ---------- App-wide settings (admin page) ---------- */
+
+export type AppSettings = {
+  /** Who can create an account: anyone, only with the invite code, or nobody. */
+  signup: "open" | "code" | "closed";
+  inviteCode: string;
+  /** Message shown to everybody at the top of the dashboard ("" = none). */
+  announcement: string;
+};
+
+export function getAppSettings(): AppSettings {
+  const out: Record<string, unknown> = { signup: "open", inviteCode: "", announcement: "" };
+  for (const r of db().prepare("SELECT key, value FROM app_settings").all() as { key: string; value: string }[]) out[r.key] = JSON.parse(r.value);
+  return out as AppSettings;
+}
+export function saveAppSettings(patch: Partial<AppSettings>) {
+  const st = db().prepare("INSERT INTO app_settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value");
+  for (const [k, v] of Object.entries(patch)) st.run(k, JSON.stringify(v));
+}
+
+/** Line in the activity log of the admin page (the last 1000 are kept). */
+export function logEvent(kind: string, who: string, detail = "") {
+  const r = db().prepare("INSERT INTO events (at, kind, who, detail) VALUES (?, ?, ?, ?)").run(nowIso(), kind, who.slice(0, 60), detail.slice(0, 200));
+  if (Number(r.lastInsertRowid) % 50 === 0) db().prepare("DELETE FROM events WHERE id <= ?").run(Number(r.lastInsertRowid) - 1000);
+}
