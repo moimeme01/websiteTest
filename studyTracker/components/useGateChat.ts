@@ -1,27 +1,30 @@
 "use client";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { BASE_PATH } from "@/config/base-path";
 import { api } from "@/lib/client";
 import type { ChatMessage, Status } from "@/lib/social";
 
-type Answer = { messages: ChatMessage[]; typing: boolean; status: Status };
+type Answer = { host?: boolean; messages: ChatMessage[]; typing: boolean; status: Status };
 const EVERY_MS = 2_500;
 
 /**
  * The chat between two neighbouring gates. `parked`: I am the visitor, and
  * every call keeps my plane there; it leaves when the page is closed.
+ * `onHost`: this friend took off to my gate first, so I am the host.
  */
-export function useGateChat(username: string | null, parked: boolean, start?: Status) {
+export function useGateChat(username: string | null, parked: boolean, start?: Status, onHost?: () => void) {
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [typing, setTyping] = useState(false);
   const [status, setStatus] = useState<Status | null>(start ?? null);
   const [error, setError] = useState("");
   const after = useRef(0);
+  const host = useRef(onHost);
+  host.current = onHost;
 
   const call = useCallback(
     async (text?: string) => {
       if (!username) return;
       const a = await api<Answer>(`/api/gate/${encodeURIComponent(username)}`, "POST", { parked, text, after: after.current });
+      if (a.host) return host.current?.();
       if (a.messages.length) {
         // Ask again from a little earlier: messages can become visible out of order.
         after.current = Math.max(after.current, a.messages[a.messages.length - 1].at - 10_000);
@@ -52,7 +55,7 @@ export function useGateChat(username: string | null, parked: boolean, start?: St
     };
     beat();
     const id = setInterval(beat, EVERY_MS);
-    const leave = () => parked && navigator.sendBeacon(`${BASE_PATH}/api/gate/${encodeURIComponent(username)}`, new Blob([JSON.stringify({ leave: true })], { type: "application/json" }));
+    const leave = () => parked && navigator.sendBeacon(`/api/gate/${encodeURIComponent(username)}`, new Blob([JSON.stringify({ leave: true })], { type: "application/json" }));
     window.addEventListener("pagehide", leave);
     return () => {
       clearInterval(id);

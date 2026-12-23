@@ -40,12 +40,13 @@ export function taxiRoute(geo: IslandGeo, from: P2, to: P2, ignore: string | nul
     for (let i = 0; i < cols; i++) {
       const p = at(i, j);
       let c = 1;
+      if (!geo.paved(p[0], p[1])) c += 400;
       for (const r of geo.round) {
         const d = dist(p, [r.x, r.y]) - r.r;
-        if (d < 3) c += 300;
+        if (d < 3) c += 3000;
         else if (d < 8) c += (8 - d) * 1.5;
       }
-      for (const w of geo.walks) if (segDist(p, w.a, w.b) < 4) c += 300;
+      for (const w of geo.walks) if (segDist(p, w.a, w.b) < 4) c += 3000;
       for (const g of geo.gates) {
         if (g.key === ignore) continue;
         const d = segDist(p, [g.x, g.y], [g.x + Math.cos(g.ang) * g.length, g.y + Math.sin(g.ang) * g.length]);
@@ -149,7 +150,10 @@ export function planFlight(from: PlacedGeo, to: PlacedGeo, gateKey: string, leng
   const along = (d: number): P2 => [gate.x + out[0] * d, gate.y + out[1] * d];
   const inside = (g: IslandGeo, p: P2): P2 => [Math.max(g.tarmac.x0 + 5, Math.min(g.tarmac.x1 - 5, p[0])), Math.max(g.tarmac.y0 + 5, Math.min(g.tarmac.y1 - 5, p[1]))];
   const c0 = along(length / 2);
-  const c1 = inside(A, along(length / 2 + 10));
+  // Not as far back when another building is behind.
+  let back = 10;
+  while (back > 2 && A.round.some((r) => dist(along(length / 2 + back), [r.x, r.y]) < r.r + 6)) back -= 1;
+  const c1 = inside(A, along(length / 2 + back));
 
   // 1. Pushed back from the gate, tail first.
   add(from, resample([c0, c1], 1), "push", 9);

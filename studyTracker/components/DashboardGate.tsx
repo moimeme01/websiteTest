@@ -90,7 +90,7 @@ export default function DashboardGate({ user, baseMs, classes, weekKey, weekStar
 
   // A session was saved and it finished a bigger plane: the old one leaves, the new
   // one lands. Wait until the timer dialog and the zoom are gone.
-  const { timer, flying } = useTimer();
+  const { timer, flying, myStatus } = useTimer();
   const idle = timer.state === "idle" && !flying;
   const swapTo = (from: { model: string; tier: number }) => setPlay({ kind: "swap", from: { ...base, model: from.model, tier: from.tier }, to: base, name: g.current?.name ?? "plane" });
   useEffect(() => {
@@ -127,9 +127,20 @@ export default function DashboardGate({ user, baseMs, classes, weekKey, weekStar
   });
 
   // Friends parked at my gate: their plane stands next to mine, with the chat.
-  const { visitors } = useSocial();
+  const { visitors, incoming, reload: lookOut } = useSocial();
   const [guest, setGuest] = useState<string | null>(null);
   const [away, setAway] = useState(false);
+  /** I wanted to visit this friend, but they took off to me first (?meet=username). */
+  const [meet, setMeet] = useState<string | null>(null);
+  useEffect(() => {
+    const who = new URLSearchParams(window.location.search).get("meet");
+    if (!who) return;
+    setMeet(who);
+    setGuest(who);
+    setAway(false);
+    window.history.replaceState(null, "", window.location.pathname);
+    lookOut();
+  }, [lookOut]);
   const visitor = visitors.find((v) => v.username === guest) ?? visitors[0] ?? null;
   const duo = !!visitor && !play && !away && !!gateCode;
   const chat = useGateChat(duo ? visitor.username : null, false);
@@ -165,7 +176,7 @@ export default function DashboardGate({ user, baseMs, classes, weekKey, weekStar
           <GateDuo
             key={visitor.username}
             arrive
-            host={{ name: "You", plane: mine, status: timer.state === "running" ? { kind: "studying", course: null, since: null, seen: null } : null, bubbles: bubblesOf(chat.messages, true), mine: true }}
+            host={{ name: "You", plane: mine, status: myStatus, bubbles: bubblesOf(chat.messages, true), mine: true }}
             visitor={{ name: visitor.name, plane: visitor.plane, status: chat.status ?? visitor.status, bubbles: bubblesOf(chat.messages, false), typing: chat.typing }}
           />
         ) : (
@@ -185,6 +196,13 @@ export default function DashboardGate({ user, baseMs, classes, weekKey, weekStar
         />
         )}
       </div>
+      {incoming.length > 0 && gateCode && (
+        <div className="gate-ready" role="status">
+          {incoming.some((v) => v.username === meet)
+            ? `${incoming.find((v) => v.username === meet)!.name} took off to you first, so your plane stays home. You meet here in a moment.`
+            : `${incoming.map((v) => v.name).join(" and ")} ${incoming.length === 1 ? "is" : "are"} on the way to your gate.`}
+        </div>
+      )}
       {visitors.length > 0 && !play && gateCode && (
         <div className="guests">
           <div className="row wrap" style={{ gap: 8 }}>

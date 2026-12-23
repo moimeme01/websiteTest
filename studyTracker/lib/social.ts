@@ -10,7 +10,7 @@ import { currentSession, durationMs, getSettings, planeClasses } from "./data";
 import { getYear, type AirportWeek, type AirportYear } from "./airport";
 import { toIsoModel } from "./model";
 import { demoReply, refreshDemo } from "./demo";
-import { dayKey, weekStart } from "./time";
+import { dayKey, startOfDay, weekStart } from "./time";
 import type { IsoModel } from "./iso";
 import type { WarTag } from "./war";
 
@@ -31,7 +31,7 @@ export type GatePlane = {
   hoursMs: number;
 };
 
-export type Status = { kind: "studying" | "break" | "online" | "away"; course: string | null; since: string | null; seen: string | null };
+export type Status = { kind: "studying" | "break" | "online" | "away"; course: string | null; /** Time on their timer right now. */ ms: number | null; seen: string | null };
 
 export type Person = { username: string; name: string; demo: boolean };
 
@@ -44,6 +44,8 @@ export type WorldAirport = Person & {
   weekKey: string;
   weeks: number;
   totalMs: number;
+  /** Saved study time of today. */
+  todayMs: number;
 };
 
 export const ONLINE_MS = 150_000;
@@ -53,10 +55,10 @@ export function statusOf(u: User): Status {
   const cur = currentSession(u.id);
   if (cur && !cur.end_at && s.shareStudying) {
     const course = s.shareCourse && cur.course_id ? (db().prepare("SELECT name FROM courses WHERE id = ?").get(cur.course_id) as { name: string } | undefined)?.name ?? null : null;
-    return { kind: cur.paused_at ? "break" : "studying", course, since: new Date(Date.now() - durationMs(cur)).toISOString(), seen: u.last_seen_at };
+    return { kind: cur.paused_at ? "break" : "studying", course, ms: durationMs(cur), seen: u.last_seen_at };
   }
   const online = !!u.last_seen_at && Date.now() - Date.parse(u.last_seen_at) < ONLINE_MS;
-  return { kind: online ? "online" : "away", course: null, since: null, seen: u.last_seen_at };
+  return { kind: online ? "online" : "away", course: null, ms: null, seen: u.last_seen_at };
 }
 
 function gatePlane(uid: number, year: AirportYear): GatePlane {
@@ -89,14 +91,20 @@ export function travelPlane(uid: number, year = getYear(uid)): GatePlane {
   return { ...p, model: "cub", tier: 0, paint: null, className: "Club plane", modelName: "Borrowed Cub" };
 }
 
+/** Finished sessions that started today, like on the dashboard. */
+function todayMs(uid: number) {
+  const rows = db().prepare("SELECT start_at, end_at, paused_ms, paused_at FROM sessions WHERE user_id = ? AND end_at IS NOT NULL AND needs_details = 0 AND start_at >= ?").all(uid, startOfDay(new Date()).toISOString()) as Parameters<typeof durationMs>[0][];
+  return rows.reduce((a, s) => a + durationMs(s), 0);
+}
+
 export function worldAirport(u: User, viewer: number): WorldAirport {
   const year = getYear(u.id);
   const me = u.id === viewer;
   const status = statusOf(u);
-  const model = toIsoModel(year);
-  // The flag on this week's plane while they study.
+  const model = toIsoModel(year, u);
+  // The follow-me car behind this week's plane while they study.
   if (status.kind === "studying")
-    for (const t of model.terminals) for (const s of t.satellites) for (const w of s.weeks) if (w.key === year.current?.key) w.flag = true;
+    for (const t of model.terminals) for (const s of t.satellites) for (const w of s.weeks) if (w.key === year.current?.key) w.studying = true;
   return {
     username: u.username,
     name: u.name,
@@ -108,6 +116,7 @@ export function worldAirport(u: User, viewer: number): WorldAirport {
     weekKey: year.current?.key ?? "",
     weeks: year.totals.gates,
     totalMs: year.totals.hoursMs,
+    todayMs: todayMs(u.id),
   };
 }
 
@@ -178,25 +187,46 @@ const KEEP_MESSAGES_MS = 30 * 86_400_000;
 
 export type ChatMessage = { id: number; mine: boolean; text: string; at: number };
 
-export function visitorsOf(uid: number): User[] {
-  return (db().prepare("SELECT visitor_id id FROM visits WHERE host_id = ? AND until > ? ORDER BY since").all(uid, Date.now()) as { id: number }[]).map((r) => userById(r.id)).filter((u) => u && !u.disabled && areFriends(uid, u.id));
-}
+/** A flight takes about 20 seconds. Closed in the air: the place is free again after this. */
+const FLIGHT_MS = 45_000;
 
-/** Park at a friend's gate, or stay there. */
-export function parkAt(me: User, friend: User) {
+function guestsOf(uid: number, arrived: boolean): User[] {
+  return (db().prepare("SELECT visitor_id id FROM visits WHERE host_id = ? AND until > ? AND arrived = ? ORDER BY since").all(uid, Date.now(), arrived ? 1 : 0) as { id: number }[]).map((r) => userById(r.id)).filter((u) => u && !u.disabled && areFriends(uid, u.id));
+}
+export const visitorsOf = (uid: number) => guestsOf(uid, true);
+
+/**
+ * Take off to a friend (`arrived` false), or park at their gate and stay there.
+ *
+ * Two friends can want to visit each other at the same moment. A plane is only
+ * in one place, so the first one to take off is the visitor, and the other one
+ * stays home as the host: both meet at the same gate. In that case nothing is
+ * changed and this returns "host": `me` should go to their own gate.
+ */
+export function goTo(me: User, friend: User, arrived: boolean): "visitor" | "host" {
   const now = Date.now();
-  const cur = db().prepare("SELECT host_id, until FROM visits WHERE visitor_id = ?").get(me.id) as { host_id: number; until: number } | undefined;
-  if (cur && cur.host_id === friend.id && cur.until > now) {
-    db().prepare("UPDATE visits SET until = ? WHERE visitor_id = ?").run(now + VISIT_MS, me.id);
-    return;
-  }
-  db().prepare("INSERT OR REPLACE INTO visits (visitor_id, host_id, since, until) VALUES (?, ?, ?, ?)").run(me.id, friend.id, now, now + VISIT_MS);
+  const landed = db().transaction(() => {
+    const theirs = db().prepare("SELECT 1 FROM visits WHERE visitor_id = ? AND host_id = ? AND until > ?").get(friend.id, me.id, now);
+    if (theirs) {
+      if (!friend.is_demo) return null;
+      // An example friend simply flies home to receive you.
+      leaveGate(friend.id);
+    }
+    const cur = db().prepare("SELECT arrived FROM visits WHERE visitor_id = ? AND host_id = ? AND until > ?").get(me.id, friend.id, now) as { arrived: number } | undefined;
+    const until = now + (arrived ? VISIT_MS : FLIGHT_MS);
+    if (cur) db().prepare("UPDATE visits SET until = ?, arrived = ? WHERE visitor_id = ?").run(until, arrived ? 1 : 0, me.id);
+    else db().prepare("INSERT OR REPLACE INTO visits (visitor_id, host_id, since, until, arrived) VALUES (?, ?, ?, ?, ?)").run(me.id, friend.id, now, until, arrived ? 1 : 0);
+    return arrived && !cur?.arrived;
+  }).immediate();
+  if (landed === null) return "host";
   // An example friend says hello when you land.
-  if (friend.is_demo) demoReply(friend, me.id, null, statusOf(friend).kind === "studying");
+  if (landed && friend.is_demo) demoReply(friend, me.id, null, statusOf(friend).kind === "studying");
+  return "visitor";
 }
 
-export function leaveGate(uid: number) {
-  db().prepare("DELETE FROM visits WHERE visitor_id = ?").run(uid);
+/** Fly home (from this host only, when given: a late goodbye must not end the next visit). */
+export function leaveGate(uid: number, host?: number) {
+  db().prepare("DELETE FROM visits WHERE visitor_id = ? AND host_id = COALESCE(?, host_id)").run(uid, host ?? null);
 }
 
 export function chatWith(me: User, friend: User, after = 0) {
@@ -213,7 +243,7 @@ export function say(me: User, friend: User, input: unknown) {
   const text = String(input ?? "").trim().slice(0, 280);
   if (!text) throw new HttpError("Write something first.");
   const now = Date.now();
-  if (!db().prepare("SELECT 1 FROM visits WHERE until > ? AND ((visitor_id = ? AND host_id = ?) OR (visitor_id = ? AND host_id = ?))").get(now, me.id, friend.id, friend.id, me.id)) throw new HttpError("Your planes are no longer next to each other.", 409);
+  if (!db().prepare("SELECT 1 FROM visits WHERE until > ? AND arrived = 1 AND ((visitor_id = ? AND host_id = ?) OR (visitor_id = ? AND host_id = ?))").get(now, me.id, friend.id, friend.id, me.id)) throw new HttpError("Your planes are no longer next to each other.", 409);
   if ((db().prepare("SELECT COUNT(*) n FROM messages WHERE from_id = ? AND at > ?").get(me.id, now - 10_000) as { n: number }).n >= 12) throw new HttpError("Slow down a little.", 429);
   db().prepare("INSERT INTO messages (from_id, to_id, text, at) VALUES (?, ?, ?, ?)").run(me.id, friend.id, text, now);
   db().prepare("DELETE FROM messages WHERE at < ?").run(now - KEEP_MESSAGES_MS);
@@ -222,8 +252,9 @@ export function say(me: User, friend: User, input: unknown) {
 
 export type Visitor = Person & { plane: GatePlane; status: Status };
 
-/** What every page checks now and then: requests, and planes parked at my gate. */
-export function pulse(uid: number): { requests: number; visitors: Visitor[] } {
+/** What every page checks now and then: requests, planes parked at my gate and planes on their way to it. */
+export function pulse(uid: number): { requests: number; visitors: Visitor[]; incoming: Person[] } {
   const n = (db().prepare("SELECT COUNT(*) n FROM friendships f JOIN users u ON u.id = f.from_id WHERE f.to_id = ? AND f.accepted = 0 AND u.disabled = 0").get(uid) as { n: number }).n;
-  return { requests: n, visitors: visitorsOf(uid).map((u) => ({ username: u.username, name: u.name, demo: !!u.is_demo, plane: travelPlane(u.id), status: statusOf(u) })) };
+  const incoming = guestsOf(uid, false).map((u) => ({ username: u.username, name: u.name, demo: !!u.is_demo }));
+  return { requests: n, incoming, visitors: visitorsOf(uid).map((u) => ({ username: u.username, name: u.name, demo: !!u.is_demo, plane: travelPlane(u.id), status: statusOf(u) })) };
 }

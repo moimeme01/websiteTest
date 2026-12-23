@@ -1,7 +1,6 @@
 "use client";
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { BASE_PATH } from "@/config/base-path";
 import type { SchoolYear, Settings } from "@/lib/data";
 import { api } from "@/lib/client";
 import Account, { type AccountInfo } from "./Account";
@@ -265,10 +264,10 @@ function Data() {
           Download all your sessions. JSON is a full backup you can restore later.
         </p>
         <div className="row wrap">
-          <a className="btn ghost" href={`${BASE_PATH}/api/export?format=csv`} download>
+          <a className="btn ghost" href="/api/export?format=csv" download>
             Export sessions (CSV)
           </a>
-          <a className="btn ghost" href={`${BASE_PATH}/api/export?format=json`} download>
+          <a className="btn ghost" href="/api/export?format=json" download>
             Full backup (JSON)
           </a>
         </div>

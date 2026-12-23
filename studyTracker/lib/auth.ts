@@ -2,7 +2,7 @@ import { createHash, randomBytes, scrypt as scryptCb, timingSafeEqual } from "no
 import { cache } from "react";
 import { cookies, headers } from "next/headers";
 import { redirect } from "next/navigation";
-import { db, getAppSettings, logEvent, nowIso } from "./db";
+import { db, getAppSettings, giveIslands, logEvent, nowIso } from "./db";
 import { LOGIN_GRACE_MS, LOGIN_IDLE_MS, LOGIN_IDLE_SHORT_MS, LOGIN_MAX_MS, MAX_TRIES, MIN_PASSWORD, TRIES_WINDOW_MS } from "@/config/accounts";
 
 export type User = {
@@ -15,8 +15,10 @@ export type User = {
   must_change: number;
   created_at: string;
   last_seen_at: string | null;
+  island_shape: number;
+  island_seed: number;
 };
-const USER_COLS = "id, username, name, role, disabled, is_demo, must_change, created_at, last_seen_at";
+const USER_COLS = "id, username, name, role, disabled, is_demo, must_change, created_at, last_seen_at, island_shape, island_seed";
 
 const COOKIE = "airport_login";
 const sha = (s: string) => createHash("sha256").update(s).digest("hex");
@@ -78,10 +80,32 @@ export const realUserCount = () => (db().prepare("SELECT COUNT(*) n FROM users W
 /** Study data from before accounts existed, waiting for the first account. */
 export const unclaimedSessions = () => (db().prepare("SELECT COUNT(*) n FROM sessions WHERE user_id IS NULL").get() as { n: number }).n;
 
+const NAME_RULE = "Username: 3 to 20 letters, numbers, dots, dashes or underscores.";
+const validName = (s: string) => /^[a-zA-Z0-9_.-]{3,20}$/.test(s);
+/** Username checks allowed per network address, in the window of TRIES_WINDOW_MS. */
+const MAX_CHECKS = 150;
+
+/** Is this username free? (Capitals don't matter: "Tom" and "tom" are the same.) */
+export async function checkUsername(input: string): Promise<{ state: "free" | "taken" | "invalid"; message: string; idea?: string }> {
+  if (realUserCount() > 0 && getAppSettings().signup === "closed") throw new HttpError("New accounts are closed. Ask the admin.", 403);
+  const username = input.trim();
+  if (!validName(username)) return { state: "invalid", message: NAME_RULE };
+  const key = `check|${await clientIp()}`;
+  if (recent(key).length >= MAX_CHECKS) throw new HttpError("Too many tries. Wait 15 minutes and try again.", 429);
+  addTry([key]);
+  if (!userByName(username)) return { state: "free", message: `@${username} is free.` };
+  let idea: string | undefined;
+  for (let n = 2; n < 100 && !idea; n++) {
+    const next = `${username.slice(0, 18)}${n}`;
+    if (!userByName(next)) idea = next;
+  }
+  return { state: "taken", message: `@${username} is already taken.`, idea };
+}
+
 export async function register(input: { username?: unknown; name?: unknown; password?: unknown; code?: unknown }): Promise<{ user: User; first: boolean }> {
   const username = String(input.username ?? "").trim();
   const name = String(input.name ?? "").trim().slice(0, 40);
-  if (!/^[a-zA-Z0-9_.-]{3,20}$/.test(username)) throw new HttpError("Username: 3 to 20 letters, numbers, dots, dashes or underscores.");
+  if (!validName(username)) throw new HttpError(NAME_RULE);
   const password = validPassword(input.password);
   if (realUserCount() > 0) {
     const app = getAppSettings();
@@ -103,6 +127,7 @@ export async function register(input: { username?: unknown; name?: unknown; pass
     const id = Number(
       db().prepare("INSERT INTO users (username, name, pass_hash, role, created_at, last_seen_at) VALUES (?, ?, ?, ?, ?, ?)").run(username, name || username, hash, first ? "admin" : "user", nowIso(), nowIso()).lastInsertRowid,
     );
+    giveIslands(db());
     if (first) for (const t of ["courses", "activities", "sessions", "settings"]) db().prepare(`UPDATE ${t} SET user_id = ? WHERE user_id IS NULL`).run(id);
     logEvent("account", username, first ? "First account created (admin)" : "Account created");
     return { user: userById(id), first };

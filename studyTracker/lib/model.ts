@@ -1,8 +1,8 @@
 import type { AirportYear } from "./airport";
 import type { IsoModel } from "./iso";
 
-/** Strip the airport year down to what the island renderer needs. */
-export function toIsoModel(y: AirportYear): IsoModel {
+/** Strip the airport year down to what the island renderer needs, on its owner's island. */
+export function toIsoModel(y: AirportYear, owner: { island_shape: number; island_seed: number }): IsoModel {
   return {
     terminals: y.terminals.map((t) => ({
       name: t.name,
@@ -15,5 +15,6 @@ export function toIsoModel(y: AirportYear): IsoModel {
       })),
     })),
     war: !!y.current?.war,
+    island: { shape: owner.island_shape, seed: owner.island_seed },
   };
 }

@@ -134,7 +134,8 @@ export default function Island({ model, selected, onSelect, labels = true, alt, 
           <canvas ref={ref} role="img" aria-label={alt} className={(frameW * view.z) / canvasW >= 0.98 ? "crisp" : undefined} />
           {labels &&
             labs
-              .filter((l) => labels === true || l.kind === "terminal")
+              // On a small screen the satellites get their names once zoomed in.
+              .filter((l) => l.kind === "terminal" || (labels === true && frameW * view.z > 480))
               .map((l) => (
                 <span key={l.text + l.x} className={`mlab${l.kind === "terminal" ? " term" : ""}${l.built ? " built" : ""}`} style={{ left: `${l.x}%`, top: `${l.y}%` }}>
                   {l.text}

@@ -29,6 +29,7 @@
 import { liveryFor } from "@/config/airlines";
 import { branchStyle, type WarTag } from "./war";
 const hexRgb = (h: string): RGB => [parseInt(h.slice(1, 3), 16), parseInt(h.slice(3, 5), 16), parseInt(h.slice(5, 7), 16)];
+import { drawStudyCar } from "./studying";
 import type { PlaneModel } from "@/config/plane-models";
 import {
   C,
@@ -76,8 +77,8 @@ export type GateScene = {
   war?: WarTag | null;
   /** Paint of the plane when it is not this airport's own (a visitor). Default: same as `war`. */
   paint?: WarTag | null;
-  /** Text on a flag planted on the plane ("STUDYING"). */
-  flag?: string | null;
+  /** Its owner is studying: a follow-me car shows this timer (ms) next to the plane. */
+  studyMs?: number | null;
   /** New-week transition and arrival animations (see components/Gate.tsx). */
   anim?: GateAnim | null;
 };
@@ -502,7 +503,7 @@ export function renderGates(canvas: HTMLCanvasElement, scenes: [GateScene, GateS
   const top = 7.4 + (scenes.some((sc) => sc.war) ? 2.6 : 0);
   const us = [-total, x1];
   const vs = [-top, (x1 + total) / 2 + 1.4];
-  // A flag or a tail at the back must fit too.
+  // A tail at the back must fit too.
   for (const [i, l] of lays.entries()) if (l.m) vs[0] = Math.min(vs[0], (l.XN + l.L * 0.35 + (i ? lays[0].y1 : 0) + l.YP) / 2 - (l.m.height + 10));
   const pad = Math.round(W * 0.012);
   const k = Math.min((W - pad * 2) / (us[1] - us[0]), (H - pad * 2) / (vs[1] - vs[0]));
@@ -1450,39 +1451,11 @@ export function drawGate(canvas: HTMLCanvasElement, scene: GateScene, t: number,
     }
   }
 
-  /* ---- Flag on the plane: its owner is studying ---- */
-  let above: P2 | null = null;
   const zTop = m && prof ? pz + m.height * (m.hump || m.doubleDeck ? 1.35 : 1.05) : 1;
-  const fa = L * 0.36;
-  const parked = planeOn && !(anim?.kind === "arrive" && anim.u < 0.5) && anim?.kind !== "depart";
-  if (scene.flag && m && parked) {
-    const [px0, py0] = P(fa, 0);
-    const h = 4.6;
-    s.cube(px0 - 0.07, py0 - 0.07, px0 + 0.07, py0 + 0.07, zTop - 0.3, zTop + h, [230, 232, 236]);
-    s.cube(px0 - 0.13, py0 - 0.13, px0 + 0.13, py0 + 0.13, zTop + h, zTop + h + 0.25, [250, 206, 56]);
-    // The cloth hangs along +x and waves; the text rides on the same wave.
-    const gg = g + 1;
-    const ts = textSize(scene.flag, gg);
-    const w = (ts.w + gg * 6) / k;
-    const hz = (ts.h + gg * 5) / k;
-    const wave = (d: number) => Math.sin(d * 1.1 - t * 4) * 0.16 * Math.min(1, d / 1.5);
-    const n = 14;
-    const up: [number, number, number][] = [];
-    const lo: [number, number, number][] = [];
-    for (let i = 0; i <= n; i++) {
-      const d = (w * i) / n;
-      up.push([px0 + d, py0, zTop + h - 0.1 + wave(d)]);
-      lo.push([px0 + d, py0, zTop + h - 0.1 - hz + wave(d)]);
-    }
-    const cloth: RGB = [214, 58, 46];
-    s.poly([...lo.map(([x, y, z]) => [x, y, z - 1.4 / k] as [number, number, number]), ...[...up].reverse().map(([x, y, z]) => [x, y, z + 1.4 / k] as [number, number, number])], shade(cloth, 0.55));
-    s.poly([...lo, ...[...up].reverse()], cloth);
-    above = s.p(px0 + w * 0.3, py0, zTop + h + 0.9);
-    const [u, v] = s.p(px0 + w / 2, py0, zTop + h - 0.1 - hz / 2);
-    drawText(ctx, scene.flag, u, v, [255, 255, 255], gg, 0.5, (dx) => dx * 0.5 - wave(w / 2 + dx / k) * k);
-  }
+  // Its owner is studying: the follow-me car, once the plane is parked.
+  if (scene.studyMs != null && m && planeOn && !anim) drawStudyCar(s, { x1: lay.x1, y1, k, g }, t, scene.studyMs);
 
   view?.over?.(s);
   if ((!view || view.last) && !view?.soft) snapAlpha(ctx, GATE_W, GATE_H);
-  return above ?? s.p(...P(fa * 0.5, 0), zTop + 0.6);
+  return s.p(...P(L * 0.18, 0), zTop + 0.6);
 }

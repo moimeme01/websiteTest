@@ -40,7 +40,7 @@
 .world.flying { cursor: default; }
 .world canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
 .world-load { position: absolute; inset: 0; display: grid; place-items: center; font: 700 15px var(--mono); color: #0f3f4c; }
-.world-spot { position: absolute; background: none; border: 0; padding: 0; cursor: pointer; clip-path: polygon(50% 0, 100% 38%, 100% 100%, 0 100%, 0 38%); }
+.world-spot { position: absolute; background: none; border: 0; padding: 0; cursor: pointer; clip-path: polygon(50% 0, 100% 38%, 100% calc(100% - 50px), calc(100% + 90px) calc(100% - 50px), calc(100% + 90px) calc(100% + 4px), -90px calc(100% + 4px), -90px calc(100% - 50px), 0 calc(100% - 50px), 0 38%); }
 .world-tag { position: absolute; left: 50%; bottom: 0; transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 4px 9px; background: #fff; border: 2px solid var(--ink); border-radius: 6px; white-space: nowrap; font-size: 12px; }
 .world-tag b { font-family: var(--mono); font-size: 12px; }
 .world-spot:hover .world-tag, .world-spot.on .world-tag, .world-spot:focus-visible .world-tag { background: var(--accent-soft); }
@@ -96,3 +96,15 @@
 .temp { font: 700 20px var(--mono); background: var(--accent-soft); padding: 12px; border-radius: 6px; text-align: center; user-select: all; }
 
 .gate-ready { background: var(--accent-soft); border-radius: 6px; padding: 8px 12px; font-size: 13px; font-weight: 600; }
+
+/* Timers of friends, and the name plate over a plane */
+.clock { font-family: var(--mono); font-variant-numeric: tabular-nums; }
+.plate { display: flex; align-items: stretch; padding: 0; border-radius: 4px; overflow: hidden; white-space: nowrap; }
+.plate b { padding: 2px 8px; }
+.plate .st { font-size: 11px; border-radius: 0; padding: 2px 8px; background: #1c1c1e; color: #f6e3c8; }
+.plate .st.studying { background: #c8372d; color: #fff; }
+
+.name-check { margin-top: -8px; min-height: 18px; font-size: 13px; color: var(--muted); }
+.name-check.free { color: #1d7a48; font-weight: 600; }
+.name-check.taken { color: var(--danger); font-weight: 600; }
+.name-check .link { margin-left: 8px; color: var(--ink); }

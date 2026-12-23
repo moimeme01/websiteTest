@@ -12,6 +12,8 @@ import { fmtDuration, WEEKDAYS } from "@/lib/time";
 type Props = {
   year: AirportYear;
   model: IsoModel;
+  /** Name of your island. */
+  island: string;
   years: { id: string; label: string }[];
   classes: { id: string; name: string; minHours: number; size: number }[];
 };
@@ -24,7 +26,7 @@ const STATUS_TEXT: Record<AirportWeek["status"], string> = {
   wreck: "Wreck",
 };
 
-export default function AirportView({ year, model, years, classes }: Props) {
+export default function AirportView({ year, model, island, years, classes }: Props) {
   const initial = year.current ?? [...year.weeks].reverse().find((w) => w.status === "parked" || w.status === "wreck") ?? null;
   const [selKey, setSelKey] = useState<string | null>(initial?.key ?? null);
   const [term, setTerm] = useState<number>(initial?.terminal ?? 0);
@@ -67,7 +69,7 @@ export default function AirportView({ year, model, years, classes }: Props) {
           ))}
         </nav>
         <span className="chip">
-          {year.totals.gates} gates · {year.totals.satellites} satellites · {fmtDuration(year.totals.hoursMs, { zero: "0h" })}
+          {island} · {year.totals.gates} gates · {year.totals.satellites} satellites · {fmtDuration(year.totals.hoursMs, { zero: "0h" })}
         </span>
       </div>
 

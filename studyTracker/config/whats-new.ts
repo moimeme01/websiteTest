@@ -14,6 +14,58 @@ export type NewsSlide = {
 
 export const WHATS_NEW: { version: string; title: string; slides: NewsSlide[] }[] = [
   {
+    version: "3.4.0",
+    title: "Version 3.4: your own island",
+    slides: [
+      {
+        title: "Every island is different",
+        text: "The rectangle is gone. There are 14 islands, with straits, lagoons, fjords, small islets, a volcano, lakes, harbours and beaches. Your account got one at random, and it stays yours.",
+        art: { kind: "icon", icon: "transition" },
+        link: { label: "See my island", href: "/airport" },
+      },
+      {
+        title: "It grows with your terminals",
+        text: "The land keeps its shape while you fill a terminal. When the next terminal opens, the island gets bigger, the runway gets longer, and a second runway is built.",
+        art: { kind: "planes", models: ["atr", "b737", "747-400"] },
+      },
+      {
+        title: "A follow-me car for whoever studies",
+        text: "No more flag. When friends visit, a yellow follow-me car stands next to the plane of whoever is studying, with the live timer on its roof board. It is on the world map too.",
+        art: { kind: "icon", icon: "arrive" },
+        link: { label: "Open the world map", href: "/world" },
+      },
+    ],
+  },
+  {
+    version: "3.3.0",
+    title: "Version 3.3: see your friends' timers",
+    slides: [
+      {
+        title: "Timers on the world map",
+        text: "Each island now shows its owner's timer, second by second, while they study. The others show how many hours they studied today. The list under the map has a Today column too.",
+        art: { kind: "planes", models: ["atr", "b737", "crj"] },
+        link: { label: "Open the world map", href: "/world" },
+      },
+      {
+        title: "A clearer sign that someone is studying",
+        text: "The big banner on the plane is gone. When friends visit, whoever studies has a small flag with a book on the plane, and the name plate above it shows the course and the running timer.",
+        art: { kind: "icon", icon: "arrive" },
+      },
+    ],
+  },
+  {
+    version: "3.2.0",
+    title: "Version 3.2: meet at one gate",
+    slides: [
+      {
+        title: "You both want to visit each other?",
+        text: "A plane is only in one place, so the first to take off is the visitor and the other stays home as the host. You both see the same gate, with your two planes and one chat. The dashboard also tells you when a friend is on the way.",
+        art: { kind: "planes", models: ["b737", "atr", "crj"] },
+        link: { label: "Open the world map", href: "/world" },
+      },
+    ],
+  },
+  {
     version: "3.1.0",
     title: "Version 3.1: a real departure for every plane",
     slides: [

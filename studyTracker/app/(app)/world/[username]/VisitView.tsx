@@ -4,18 +4,18 @@ import { useRouter } from "next/navigation";
 import ChatBox from "@/components/ChatBox";
 import GateDuo, { bubblesOf } from "@/components/GateDuo";
 import Island from "@/components/Island";
+import StatusTag from "@/components/StatusTag";
 import WorldMap from "@/components/WorldMap";
 import { useGateChat } from "@/components/useGateChat";
 import { useTimer } from "@/components/TimerProvider";
 import type { WorldAirport } from "@/lib/social";
 import { fmtDuration } from "@/lib/time";
-import { statusText } from "../WorldView";
 
 export default function VisitView({ me, friend, landed }: { me: WorldAirport; friend: WorldAirport; landed: boolean }) {
   const router = useRouter();
   const [home, setHome] = useState(false);
-  const { timer } = useTimer();
-  const chat = useGateChat(home ? null : friend.username, true, friend.status);
+  const { myStatus } = useTimer();
+  const chat = useGateChat(home ? null : friend.username, true, friend.status, () => router.replace(`/?meet=${encodeURIComponent(friend.username)}`));
   const status = chat.status ?? friend.status;
   const first = friend.name.split(" ")[0];
   const p = friend.plane;
@@ -35,7 +35,7 @@ export default function VisitView({ me, friend, landed }: { me: WorldAirport; fr
   return (
     <>
       <div className="row wrap">
-        <span className={`st ${status.kind}`}>{statusText(status)}</span>
+        <StatusTag status={status} />
         {friend.demo && <span className="chip">Example friend</span>}
         {p.war && (
           <span className="chip war">
@@ -56,7 +56,7 @@ export default function VisitView({ me, friend, landed }: { me: WorldAirport; fr
           <GateDuo
             arrive={landed}
             host={{ name: friend.name, plane: p, status, bubbles: bubblesOf(chat.messages, false), typing: chat.typing }}
-            visitor={{ name: me.name, plane: me.plane, status: timer.state === "running" ? { ...me.status, kind: "studying" } : null, bubbles: bubblesOf(chat.messages, true), mine: true }}
+            visitor={{ name: me.name, plane: me.plane, status: myStatus, bubbles: bubblesOf(chat.messages, true), mine: true }}
           />
         </div>
         <aside className="side col">

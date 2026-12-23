@@ -387,7 +387,7 @@ export function renderSwap(canvas: HTMLCanvasElement, p: SwapPlan, t: number, wi
   const away = !!mv || (!old && t < T.exit.to);
   const scene: GateScene = {
     ...cur.scene,
-    flag: null,
+    studyMs: null,
     anim: {
       kind: "swap",
       u: old ? 1 - clamp((t - T.clear.from) / (T.clear.to - T.clear.from)) : clamp((t - T.serve.from) / (T.serve.to - T.serve.from)),
