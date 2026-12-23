@@ -22,8 +22,6 @@ class ExamBase(BaseModel):
     chapter: str
     level: int
     
-
-
 class ExamLine(BaseModel):
     exam_id:int
     professor_id: int

@@ -69,6 +69,8 @@ export function AuthProvider({ children }) {
         try {
             await authService.logout();
             localStorage.removeItem("access_token");
+            localStorage.removeItem("prof_id");
+            localStorage.removeItem("student_id");
             setUser(null);
         } catch (error) {
             console.log("Logout request faied with error code: ", error);

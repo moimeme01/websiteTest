@@ -8,7 +8,7 @@ from .groups import GroupBase, GroupPublic
 from .exams import ExamBase, ExamLine, ListExams
 from .questions import QuestionResponse
 from .answers import AnswerList, AnswerRegister
-from .affectations import Affectations, AffectRegister
+from .affectations import Affectations, AffectRegister, AffectUser
 # Ajoute tous tes autres modèles ici
 
 Affectations.model_rebuild()
@@ -23,6 +23,7 @@ AnswerList.model_rebuild()
 AnswerRegister.model_rebuild()
 AffectRegister.model_rebuild()
 GroupPublic.model_rebuild()
+AffectUser.model_rebuild()
 
 # Exporte-les
 __all__ = [
@@ -36,5 +37,6 @@ __all__ = [
     "QuestionAnswers",
     "Affectations",
     "AffectRegister",
-    "GroupPublic"
+    "GroupPublic",
+    "AffectUser"
 ]

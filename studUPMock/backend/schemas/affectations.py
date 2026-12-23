@@ -19,5 +19,9 @@ class Affectations(BaseModel):
     student: UserPublic | None
     classroom: GroupPublic | None
 
+class AffectUser(BaseModel):
+    exam_id: int
+
+
 class AffectationList(BaseModel): 
     affectations: List[Affectations]

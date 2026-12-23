@@ -1,9 +1,8 @@
-import api, { logoutRequest } from './axios';
+import api, { logoutRequest, refreshAccessToken,  } from './axios';
 
 export const authService = {
     async register(userData) {
         console.log("Trying to register data")
-        console.log("Datas are : ", userData)
         const response = await api.post('/auth/register', userData);
         console.log("Finished Register")
         return response.data;
@@ -58,11 +57,8 @@ export const authService = {
     },
 
     async refresh() {
-        console.log("requesting to auth refresh")
-        const response = await api.post('/auth/refresh', null, { skipAuthRefresh: true, });
-        const { access_token } = response.data;
-        localStorage.setItem('access_token', access_token);
-        return response.data;
+        console.log("trying to refresh")
+        return refreshAccessToken();
     },
 
     async delete_user(id) {
@@ -71,7 +67,7 @@ export const authService = {
             const response = await api.delete("/users/delete", {
                 params: {id: Number(id)}
             });
-            return response.message;
+            return response.data;
         } catch (err) {
             console.log("There was an error deleting the user. ", err)
             return err.response?.data;

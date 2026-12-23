@@ -25,14 +25,14 @@ function save_accesstoken(token){
 }
 
 function remove_accesstoken() {
-    localStorage.removeItem("access_token");
+    localStorage.clear();
 }
 
-async function refreshAccessToken(){
+export async function refreshAccessToken(){
     if (!refreshPromise) {
-        refreshPromise = api.post("auth/refresh", null, {skipAuthRefresh: true,}).then(
+        refreshPromise = api.post("/auth/refresh", null, {skipAuthRefresh: true,}).then(
             (response) => {
-                const newAccessToken = response.data.access_token;
+                const newAccessToken = response.data?.access_token;
 
                 if (!newAccessToken) {
                     throw new Error("No access token returned by refresh endpoint")

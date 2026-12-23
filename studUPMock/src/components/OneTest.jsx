@@ -3,21 +3,8 @@ import { useParams } from "react-router-dom";
 import { examsService } from "../api/exams";
 import { authService } from "../api/auth";
 import { groupService } from "../api/groups";
+import { convertDate } from "../utils/dates";
 import { EllipsisVertical, Pencil, Trash, Check, X} from "lucide-react";
-
-function convertDate(date){
-    const interDate = new Date(date)
-    const formattedDate = new Intl.DateTimeFormat('fr-BE', {
-        weekday: 'short',
-        day: '2-digit',
-        month: '2-digit',
-        year: 'numeric',
-        hour:'2-digit',
-        minute:'2-digit',
-        hour12: false
-    }).format(interDate).replace('.', '')
-    return formattedDate
-}
 
 
 function ExamRecap( {affectation, exam, fetchTest, fetchAffectations, filteredStudents, filteredGroups} ) {
@@ -492,8 +479,8 @@ const OneTest = () => {
 
     async function fetchTest(testID) {
         try {
-            const result = await examsService.getTest(testID);
-            setExam(result.data);
+            const result = await examsService.getTest([Number(testID)]);
+            setExam(result?.data[0]);
         } catch (err) {
             console.log("Error getting my tests: ", err)
         }

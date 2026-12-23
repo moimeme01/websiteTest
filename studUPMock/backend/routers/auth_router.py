@@ -114,6 +114,16 @@ def return_user(user: UserSchema, response: Response, session: Session = Depends
         path="/",
     )
 
+    response.set_cookie(
+        key="username",
+        value=dbuser.username,
+        httponly=False,
+        secure=is_production,
+        samesite="lax",
+        max_age=7*24*60*60, #7 days
+        path="/",
+    )
+
     print(f"User {dbuser.username} logged in successfully.")
     return {"access_token": access_token, "role": dbuser.role, "authorized": dbuser.authorized}
 
@@ -124,7 +134,7 @@ def refresh_access_token(request: Request, response: Response, session: Session 
     print("refresh token is ", refresh_token)
 
     if not refresh_token:
-        print("we are in this error")
+        print("No refresh token provided")
         raise HTTPException(status_code=401, detail="No refresh token provided")
 
     try:

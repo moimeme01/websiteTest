@@ -1,8 +1,9 @@
-from fastapi import APIRouter, Depends, Header, HTTPException
+from fastapi import APIRouter, Depends, Header, HTTPException, Query
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 from http import HTTPStatus
 from datetime import datetime, time
+from typing import List
 
 from schemas.exams import ExamBase, ListExams, ExamLine
 from models.exams import Exams
@@ -23,15 +24,20 @@ def get_my_exams(profID: int, session: Session = Depends(get_session)):
             lines.is_open = False
     return {"exams": exams}
 
-@router.get("/getExam", status_code=HTTPStatus.OK, response_model=ExamLine)
-def get_my_exam(testID: int, session: Session = Depends(get_session)):
-    print(f"Getting the exams for the professor with id {testID}")
-    exam = session.scalar(select(Exams).where(Exams.exam_id == testID))
-    if (exam.opening_date < datetime.now() and exam.closing_date > datetime.now()):
-        exam.is_open = True
-    else: 
-        exam.is_open = False
-    return exam
+@router.get("/getExam", status_code=HTTPStatus.OK, response_model=list[ExamLine])
+def get_my_exam(test_list: List[int] = Query(..., alias="exam_id"), session: Session = Depends(get_session)):
+    print("Getting the exams: ", test_list)
+    result = []
+    for values in test_list:
+        print("Values: ", values)
+        exam = session.scalar(select(Exams).where(Exams.exam_id == values))
+        if (exam.opening_date < datetime.now() and exam.closing_date > datetime.now()):
+            exam.is_open = True
+        else: 
+            exam.is_open = False
+        result.append(exam)
+    print("Return of exam is: ", result)
+    return result
 
 
 @router.post("/newExam", status_code=HTTPStatus.CREATED)

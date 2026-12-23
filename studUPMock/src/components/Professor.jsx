@@ -2,21 +2,9 @@ import { groupService } from "../api/groups";
 import { useEffect, useState, useRef } from "react";
 import { authService } from "../api/auth";
 import { examsService } from "../api/exams";
+import { convertDate } from "../utils/dates";
 import { Link, useNavigate } from "react-router-dom";
 import { GraduationCap, Gauge, UsersRound, Trophy, FileText, CalendarDays, TrendingUp, ArrowRight, Ellipsis, TriangleRight, FileQuestionMark} from 'lucide-react';
-
-function convertDate(date){
-    const interDate = new Date(date)
-    const formattedDate = new Intl.DateTimeFormat('en-GB', {
-        day: '2-digit',
-        month: '2-digit',
-        year: 'numeric',
-        hour:'2-digit',
-        minute:'2-digit',
-        hour12: false
-    }).format(interDate).replace(',', ' ')
-    return formattedDate
-}
 
 
 
@@ -94,10 +82,11 @@ function ClassRecap ({ oneClass, profId, fetchMyClasses }) {
 
     async function getLatestTest(){
         const length = oneClass?.affectations?.length - 1
-        const latestTestId = oneClass?.affectations.at(length).exam_id
-        const result = await examsService.getTest(latestTestId)
-        setLatestTest(result.data)
-        console.log("latest test is: ", result.data.title)
+        const latestTestId = oneClass?.affectations?.at(length)?.exam_id ?? null
+        if (latestTestId) {
+            const result = await examsService.getTest([latestTestId])
+            setLatestTest(result.data[0])
+        }
         return true;
     }
 
@@ -121,7 +110,6 @@ function ClassRecap ({ oneClass, profId, fetchMyClasses }) {
         return true;
     }
 
-    console.log("This class is: ", oneClass)
 
     const  navigate  = useNavigate();
     return (<>
@@ -266,7 +254,9 @@ function TestRecap ({ oneTest }) {
     const [affectation, setAffectation] = useState({affectations: []})
     
     useEffect(() => {
-        fetchAffectations(oneTest.exam_id);
+        if (oneTest){
+            fetchAffectations(oneTest.exam_id);
+        }
     }, [oneTest])
 
     async function fetchAffectations(exam_id){
@@ -287,7 +277,7 @@ function TestRecap ({ oneTest }) {
 
 
     return (<>
-        <div className="class-card">
+        <div className="class-card" key={oneTest?.exam_id}>
             <header className="class-card__header">
                 <div className="class-card__identity">
                     <div className="class-card__icon class-card__icon--coral" style={{
@@ -390,13 +380,12 @@ const Professor = () => {
     }, []);
 
     useEffect(() => {
-        if (!meID) {return};
-        fetchMyClasses(meID);
-        fetchMyUsers(meID);
-        fetchMyTests(meID);
+        if (meID) {
+            fetchMyClasses(meID);
+            fetchMyUsers(meID);
+            fetchMyTests(meID);
+        };
     }, [meID]);
-
-
 
 
     async function fetchMyID(){
@@ -413,7 +402,6 @@ const Professor = () => {
 
     async function fetchMyClasses(id) {
         try {
-            console.log("Fetching my classes...")
             const result = await groupService.getMyClassrooms(id);
             setMyClasses(result.data);
         } catch (err) {
@@ -423,9 +411,7 @@ const Professor = () => {
 
     async function fetchMyTests(id) {
         try {
-            console.log("Getting my tests ... ");
             const result = await examsService.getMyTests(id);
-            console.log("he tests are: ", result.data)
             setMyTests(result.data);
         } catch (err) {
             console.log("Error getting my tests: ", err)
@@ -434,9 +420,7 @@ const Professor = () => {
 
     async function fetchMyUsers(id){
         try {
-            console.log("Fetching students of profID: ", id)
             const result = await authService.getMyStudents(id);
-            console.log("My students are: ", result)
             setMyStudents(result)
         } catch (err) {
             console.log("There was an error getting my students: ", err)
@@ -460,7 +444,7 @@ const Professor = () => {
             <h1> Tests récents</h1>
             <div className="RecapMyClasses">    
                 {myTests.exams.map((exam, i) => (
-                    <TestRecap oneTest={exam} />
+                    <TestRecap oneTest={exam} key={exam.exam_id} />
                 ))}
             </div>
             

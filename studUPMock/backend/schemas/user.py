@@ -3,6 +3,8 @@ from typing import List, Optional, TYPE_CHECKING
 from datetime import datetime
 
 from .groups import GroupBase
+if TYPE_CHECKING:
+    from .affectations import AffectUser
 
 class UserSchema(BaseModel):
     username: str
@@ -33,6 +35,7 @@ class UserPublic(BaseModel):
     authorized: bool
 
     classroom: GroupBase | None
+    affectations: List["AffectUser"] | None
     
 
 class LogInResponse(BaseModel):

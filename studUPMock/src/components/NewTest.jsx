@@ -1,25 +1,14 @@
 import { useEffect, useState } from "react";
 import { data, useNavigate, useParams } from "react-router-dom";
 import { useForm } from "react-hook-form";
+
+import { get_cookie } from "../utils/cookies";
 import { examsService } from "../api/exams";
 import { authService } from "../api/auth";
 import { groupService } from "../api/groups";
 import { Info } from "lucide-react";
 
 const TITLE_REGEX = /^[A-Za-z ]{4,12}$/
-
-function get_cookie(name){
-    let cookieName = name + "=";
-    let cookieArray = document.cookie.split(";")
-
-    for (const i in cookieArray) {
-        const element = cookieArray[i];
-        if (element.startsWith(cookieName, 0)){
-            return element.split("=")[1]
-        }
-    }
-}
-
 
 
 const NewTest = () => {
@@ -102,7 +91,7 @@ const NewTest = () => {
                 estimated_duration : Number(data.estimated_duration),
                 opening_date : data.opening_date,
                 closing_date : data.closing_date,
-                random_question_order : data.editOrder,
+                random_question_order : Boolean(data.editOrder),
                 show_score : Boolean(data.showResult),
             }
             
