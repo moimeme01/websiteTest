@@ -55,6 +55,20 @@ const one = (name: string) => [{ name }];
 
 export const VERSIONS: Version[] = [
   {
+    version: "3.10",
+    previous: "3.9",
+    title: "A tour for newcomers",
+    features: [
+      {
+        title: "The first visit starts with a tour",
+        text: "New accounts landed on an empty dashboard. Now six short stops show how to start a session, the gate, the airport, the friends and the graphs. It comes once per account, and Skip closes it. You can see it again from Settings, Profile.",
+        examples: one("tour"),
+        missing: "No tour: a new account opened on the empty dashboard.",
+        href: { label: "Show me the tour", to: "/?tour=1" },
+      },
+    ],
+  },
+  {
     version: "3.9",
     previous: "3.8",
     title: "Graphs that move",

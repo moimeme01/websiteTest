@@ -4,6 +4,7 @@ import SocialProvider from "@/components/SocialProvider";
 import SessionGuard from "@/components/SessionGuard";
 import EndSessionDialog from "@/components/EndSessionDialog";
 import WhatsNew from "@/components/WhatsNew";
+import Tour from "@/components/Tour";
 import NewPassword from "@/components/NewPassword";
 import pkg from "@/package.json";
 import { requireUser } from "@/lib/auth";
@@ -28,7 +29,14 @@ export default async function AppLayout({ children }: { children: React.ReactNod
           <Sidebar name={user.name} admin={user.role === "admin"} />
           <main className="main">{children}</main>
         </div>
-        {user.must_change ? <NewPassword /> : <WhatsNew key={user.id} user={user.username} version={pkg.version} seen={settings.seenVersion ?? ""} fresh={finished.length === 0} />}
+        {user.must_change ? (
+          <NewPassword />
+        ) : (
+          <>
+            <WhatsNew key={user.id} user={user.username} version={pkg.version} seen={settings.seenVersion ?? ""} fresh={finished.length === 0} />
+            <Tour key={`tour-${user.id}`} user={user.username} seen={settings.tourSeen} fresh={finished.length === 0} />
+          </>
+        )}
         <EndSessionDialog courses={courses} activities={activities} weekMs={weekMs} weekStartIso={wk.toISOString()} planeSteps={steps} />
         <SessionGuard username={user.username} name={user.name} />
       </SocialProvider>

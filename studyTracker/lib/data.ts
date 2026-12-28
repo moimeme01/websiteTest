@@ -59,6 +59,8 @@ export type Settings = {
   blocusPast: BlocusPeriod[];
   /** Last app version whose "What's new" the user has seen. */
   seenVersion: string;
+  /** The tour of the first visit was closed, see config/tour.ts. */
+  tourSeen: boolean;
   /** Monday of the week whose opening departure (recap of the week before) was played. */
   recapWeek: string;
   /** What friends see: that you are studying right now, and which course. */
@@ -309,6 +311,7 @@ function defaults(): Settings {
     blocus: [],
     blocusPast: [],
     seenVersion: "",
+    tourSeen: false,
     recapWeek: "",
     shareStudying: true,
     shareCourse: true,
@@ -381,6 +384,7 @@ function clean<K extends keyof Settings>(key: K, v: unknown): unknown {
       return periods(v, 60);
     case "shareStudying":
     case "shareCourse":
+    case "tourSeen":
       return !!v;
     default:
       return text(v, 60);
@@ -405,7 +409,10 @@ export function planeClasses(s: Settings) {
 /** Delete this user's study data (the account and the friends stay). */
 export function wipeAll(uid: number) {
   db().transaction(() => {
+    const { tourSeen } = getSettings(uid);
     for (const t of ["sessions", "courses", "activities", "settings"]) db().prepare(`DELETE FROM ${t} WHERE user_id = ?`).run(uid);
+    // The tour is shown once per account, also after a fresh start.
+    if (tourSeen) saveSettings(uid, { ...defaults(), tourSeen });
   })();
 }
 
