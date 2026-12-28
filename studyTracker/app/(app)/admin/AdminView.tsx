@@ -1,18 +1,17 @@
 "use client";
-import { useCallback, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { BASE_PATH } from "@/config/base-path";
-import WeekDeparture, { type Departure } from "@/components/WeekDeparture";
-import { PLANE_CLASSES } from "@/config/planes";
 import { api } from "@/lib/client";
-import { demoDeparture } from "@/lib/recap-demo";
+import VersionGallery from "./VersionGallery";
 import type { adminOverview, AdminUser } from "@/lib/admin";
 import type { AppSettings } from "@/lib/db";
 import { fmtAgo, fmtDate, fmtDuration, fmtTime, parseDay, fmtShortDate } from "@/lib/time";
 
 type Props = { me: number; users: AdminUser[]; overview: ReturnType<typeof adminOverview>; app: AppSettings; version: string; now: number };
 
+const TABS = ["Overview", "Versions"] as const;
 const LONG_MS = 8 * 3_600_000;
 const SIGNUP: Record<AppSettings["signup"], string> = { open: "Anyone", code: "With an invite code", closed: "Nobody" };
 
@@ -25,12 +24,19 @@ export default function AdminView({ me, users, overview, app, version, now }: Pr
   const [examples, setExamples] = useState(false);
   const [open, setOpen] = useState<number | null>(null);
   const [sure, setSure] = useState("");
+  const [tab, setTab] = useState<(typeof TABS)[number]>("Overview");
   const [temp, setTemp] = useState<{ name: string; password: string } | null>(null);
 
   useEffect(() => {
     const id = setInterval(() => document.visibilityState === "visible" && router.refresh(), 30_000);
     return () => clearInterval(id);
   }, [router]);
+
+  // Open a tab from a link such as /admin?tab=Versions.
+  useEffect(() => {
+    const t = new URLSearchParams(window.location.search).get("tab");
+    if (TABS.includes(t as (typeof TABS)[number])) setTab(t as (typeof TABS)[number]);
+  }, []);
 
   const real = users.filter((u) => !u.is_demo);
   const demo = users.filter((u) => u.is_demo);
@@ -68,8 +74,26 @@ export default function AdminView({ me, users, overview, app, version, now }: Pr
     ["Database", `${overview.sizeMb} MB`, `v${version}, up ${fmtDuration(overview.upMs, { zero: "just now" })}`],
   ];
 
+  const tabs = (
+    <div className="tabs" role="tablist" aria-label="Admin sections" style={{ maxWidth: 420, marginBottom: 20 }}>
+      {TABS.map((t) => (
+        <button key={t} type="button" role="tab" aria-selected={tab === t} onClick={() => setTab(t)}>
+          {t}
+        </button>
+      ))}
+    </div>
+  );
+  if (tab === "Versions")
+    return (
+      <>
+        {tabs}
+        <VersionGallery />
+      </>
+    );
+
   return (
     <>
+      {tabs}
       {msg && (
         <div className={`announce${msg.ok ? "" : " error"}`} role="status">
           {msg.text}
@@ -266,7 +290,6 @@ export default function AdminView({ me, users, overview, app, version, now }: Pr
             </button>
           </form>
 
-          <DepartureExample />
 
           <section className="card col" style={{ gap: 10 }}>
             <h2 style={{ margin: 0 }}>Example friends</h2>
@@ -314,39 +337,5 @@ export default function AdminView({ me, users, overview, app, version, now }: Pr
         </div>
       )}
     </>
-  );
-}
-
-/** The film and recap that open a new week, with invented sessions. */
-function DepartureExample() {
-  const [level, setLevel] = useState("airliner");
-  const [war, setWar] = useState(false);
-  const [play, setPlay] = useState<Departure | null>(null);
-  const close = useCallback(() => setPlay(null), []);
-  return (
-    <section className="card col" style={{ gap: 12 }}>
-      <h2 style={{ margin: 0 }}>New week departure</h2>
-      <p className="lbl" style={{ margin: 0 }}>
-        What everybody sees on Monday: last week&apos;s plane leaves and shows the recap. This example uses junk data, new each time, and saves nothing.
-      </p>
-      <label className="field">
-        Plane
-        <select className="in" value={level} onChange={(e) => setLevel(e.target.value)}>
-          {PLANE_CLASSES.map((c) => (
-            <option key={c.id} value={c.id}>
-              {c.name}
-            </option>
-          ))}
-        </select>
-      </label>
-      <label className="check">
-        <input type="checkbox" checked={war} onChange={(e) => setWar(e.target.checked)} />
-        Blocus week
-      </label>
-      <button type="button" className="btn" style={{ alignSelf: "flex-start" }} onClick={() => setPlay(demoDeparture(level, war))}>
-        Play the example
-      </button>
-      {play && <WeekDeparture departure={play} onClose={close} />}
-    </section>
   );
 }

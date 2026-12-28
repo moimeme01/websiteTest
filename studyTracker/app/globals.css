@@ -323,7 +323,7 @@ html[data-fly] .shell { position: fixed; inset: 0; overflow: hidden; transform-o
 /* Settings: blocus periods */
 .blocus-card { border: 2px solid var(--line-soft); border-radius: 8px; padding: 12px; background: #fafaf6; }
 .blocus-card textarea.in { font-family: var(--mono); resize: vertical; min-height: 70px; }
-.swatch { width: 34px; height: 34px; padding: 0; border: 2px solid var(--line); border-radius: 6px; background: none; cursor: pointer; }
+.color-pick { width: 34px; height: 34px; padding: 0; border: 2px solid var(--line); border-radius: 6px; background: none; cursor: pointer; }
 .week-branches { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
 .chip.war { background: #4b5a2e; color: #f1ecd2; border-color: #2f3a1b; font-family: var(--mono); letter-spacing: 0.04em; text-transform: uppercase; font-size: 11px; }
 .hangar-slot.war { position: relative; background: #f1f0e4; border-color: #9aa27a; }

@@ -1,11 +1,12 @@
 /**
- * An invented week for the example departure on the Admin page. The junk
+ * Invented weeks and planes for the live examples on the Admin page. The junk
  * sessions go through the same code as real ones, and nothing is saved.
  */
 import { liveryFor } from "@/config/airlines";
 import { modelFor } from "@/config/plane-models";
 import { DEFAULT_WEEKLY_GOAL_H } from "@/config/airport";
 import { PLANE_CLASSES } from "@/config/planes";
+import type { GatePlay } from "@/components/Gate";
 import type { Departure } from "@/components/WeekDeparture";
 import { weekRecap, type RecapSession } from "./recap";
 import { addDays, dayKey, fmtWeekRange, weekStart } from "./time";
@@ -56,4 +57,13 @@ export function demoDeparture(classId: string, military: boolean): Departure {
     from: { status: "parked", model: model.id, tier: i, seed: key, code: "C3", war },
     to: { status: "building", model: model.id, tier: i, seed: dayKey(addDays(monday, 7)), code: "C4", war },
   };
+}
+
+/** A plane that arrives at its gate, or one that takes the place of the plane of the level below. */
+export function demoPlay(kind: "arrive" | "swap", classId: string, military: boolean): GatePlay {
+  const { from, plane } = demoDeparture(classId, military);
+  const to = { ...from, status: "building" as const };
+  if (kind === "arrive") return { kind, to };
+  const tier = Math.max(0, to.tier - 1);
+  return { kind, from: { ...to, tier, model: modelFor(PLANE_CLASSES[tier].id, to.seed, military)!.id }, to, name: plane.className };
 }
