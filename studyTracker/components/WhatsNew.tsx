@@ -1,24 +1,10 @@
 "use client";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter, usePathname } from "next/navigation";
-import PlaneThumb from "./PlaneThumb";
-import { WHATS_NEW, type NewsSlide } from "@/config/whats-new";
+import { Compare } from "./VersionCompare";
+import { VERSIONS, mediaOf } from "@/config/version-gallery";
+import { WHATS_NEW } from "@/config/whats-new";
 import { api } from "@/lib/client";
-import type { WarTag } from "@/lib/war";
-
-const DEMO_WAR: WarTag = { period: "Blocus", country: "Belgium", branch: "Army", week: 1, colors: ["#1d1d1b", "#f4c430", "#c8372d"] };
-
-function Art({ art }: { art: NonNullable<NewsSlide["art"]> }) {
-  if (art.kind === "planes")
-    return (
-      <div className="news-planes">
-        {art.models.map((m, i) => (
-          <PlaneThumb key={m} model={m} seed={`news${i}`} alt="" war={art.war ? { ...DEMO_WAR, branch: ["Army", "Navy", "Air Force"][i % 3] } : null} />
-        ))}
-      </div>
-    );
-  return <div className={`news-icon news-${art.icon}`} aria-hidden="true" />;
-}
 
 const K_SEEN = "airport.whatsnew.seen.";
 /** Version closed since the page was loaded (works even without localStorage). */
@@ -41,9 +27,12 @@ function closedHere(user: string, version: string) {
  * you change page, so it keeps its old value until the next full reload.
  */
 export default function WhatsNew({ user, version, seen, fresh }: { user: string; version: string; seen: string; fresh: boolean }) {
-  const entry = WHATS_NEW.find((e) => e.version === version);
+  const gallery = WHATS_NEW.find((e) => e.version === version)?.gallery;
+  const entry = VERSIONS.find((v) => v.version === gallery);
   const [open, setOpen] = useState(false);
   const [i, setI] = useState(0);
+  const [n, setN] = useState(0);
+  const box = useRef<HTMLDivElement>(null);
   const router = useRouter();
   const path = usePathname();
 
@@ -67,62 +56,89 @@ export default function WhatsNew({ user, version, seen, fresh }: { user: string;
     if (path !== "/focus") setOpen(true);
   }, [user, seen, version, fresh, entry, path, remember]);
 
-  if (!open || !entry) return null;
-  const slide = entry.slides[i];
-  const close = () => {
+  const close = useCallback(() => {
     setOpen(false);
     remember();
+  }, [remember]);
+
+  // Escape closes the panel, but first an enlarged example.
+  useEffect(() => {
+    if (!open) return;
+    box.current?.focus({ preventScroll: true });
+    const key = (e: KeyboardEvent) => e.key === "Escape" && !box.current?.querySelector(".zoomed") && close();
+    window.addEventListener("keydown", key);
+    return () => window.removeEventListener("keydown", key);
+  }, [open, close]);
+
+  if (!open || !entry) return null;
+  const f = entry.features[i];
+  const ex = f.examples[n];
+  const last = i === entry.features.length - 1;
+  const show = (j: number) => {
+    setI(j);
+    setN(0);
+    box.current?.scrollTo(0, 0);
   };
-  const last = i === entry.slides.length - 1;
 
   return (
     <div className="overlay" role="presentation" onClick={(e) => e.target === e.currentTarget && close()}>
-      <div className="dialog news" role="dialog" aria-modal="true" aria-labelledby="news-title">
-        <div className="between">
-          <span className="chip dark">What&apos;s new · v{version}</span>
+      <div className="dialog news" ref={box} tabIndex={-1} role="dialog" aria-modal="true" aria-labelledby="news-title">
+        <div className="news-top">
+          <span className="chip dark">New in {entry.version}</span>
+          <h2 id="news-title">{entry.title}</h2>
           <button type="button" className="btn ghost" onClick={close} aria-label="Close">
             ✕
           </button>
         </div>
-        <h2 id="news-title" style={{ fontSize: 15 }}>{entry.title}</h2>
-        <div className="news-slide">
-          {slide.art && <Art art={slide.art} />}
-          <h3>{slide.title}</h3>
-          <p>{slide.text}</p>
-          {slide.link && (
-            <button
-              type="button"
-              className="btn ghost"
-              onClick={() => {
-                close();
-                if (slide.link?.href) router.push(slide.link.href);
-                if (slide.link?.event) {
-                  const ev = slide.link.event;
-                  if (path !== "/") router.push("/");
-                  setTimeout(() => window.dispatchEvent(new Event(ev)), path !== "/" ? 900 : 50);
-                }
-              }}
-            >
-              {slide.link.label}
-            </button>
-          )}
-        </div>
-        <div className="between">
-          <div className="news-dots" aria-label={`Slide ${i + 1} of ${entry.slides.length}`}>
-            {entry.slides.map((_, j) => (
-              <button key={j} type="button" className={j === i ? "on" : ""} aria-label={`Slide ${j + 1}`} onClick={() => setI(j)} />
+        {entry.features.length > 1 && (
+          <div className="news-tabs" role="group" aria-label="New things">
+            {entry.features.map((x, j) => (
+              <button key={x.title} type="button" aria-pressed={j === i} onClick={() => show(j)}>
+                <b>{j + 1}</b> <span>{x.tab ?? x.title}</span>
+              </button>
             ))}
           </div>
-          <div className="row" style={{ gap: 8 }}>
-            {i > 0 && (
-              <button type="button" className="btn ghost" onClick={() => setI(i - 1)}>
-                Back
+        )}
+        <div className="news-body">
+          <div className="news-text">
+            <div aria-live="polite">
+              <h3>{f.title}</h3>
+              <p>{f.text}</p>
+            </div>
+            {f.examples.length > 1 && (
+              <div className="pills" role="group" aria-label="Example">
+                {f.examples.map((e, j) => (
+                  <button key={e.name} type="button" className={`pill${j === n ? " on" : ""}`} aria-pressed={j === n} onClick={() => setN(j)}>
+                    {e.label ?? e.name}
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+          <Compare toggle title={f.title} before={f.missing ? null : mediaOf(entry.version, ex.before ?? ex.name, "before")} now={mediaOf(entry.version, ex.name, "now")} missing={f.missing} from={entry.previous} to={entry.version}>
+            {f.href && f.href.to !== path && (
+              <button
+                type="button"
+                className="btn ghost"
+                onClick={() => {
+                  close();
+                  router.push(f.href!.to);
+                }}
+              >
+                {f.href.label}
               </button>
             )}
-            <button type="button" className="btn" onClick={() => (last ? close() : setI(i + 1))}>
-              {last ? "Let's go" : "Next"}
-            </button>
-          </div>
+            <div className="news-nav">
+              {i > 0 && (
+                <button type="button" className="btn ghost" onClick={() => show(i - 1)}>
+                  Back
+                </button>
+              )}
+              <button type="button" className="btn" onClick={() => (last ? close() : show(i + 1))}>
+                {last ? "Let's go" : "Next"}
+              </button>
+            </div>
+          </Compare>
         </div>
       </div>
     </div>

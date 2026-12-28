@@ -233,8 +233,10 @@ day** uses the course colours. The shades and steps are in `lib/heat.ts`.
 
 ## What's new
 
-After an update, the app shows once what the new version brings. Once closed, it does not come back until the next version. The text lives in
-`config/whats-new.ts`; add an entry at the top for each new version. A version without an entry shows nothing.
+After an update, the app shows once what the new version brings. Once closed, it does not come back until the next version. The panel has one tab
+for each new thing, with the same texts and Before / Now examples as the Versions tab of the Admin page. So write a new
+version once, in `config/version-gallery.ts`, and name it in `config/whats-new.ts`. A version that is not named there
+shows nothing.
 
 ## Focus mode: the hangar
 

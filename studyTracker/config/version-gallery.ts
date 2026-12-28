@@ -16,6 +16,8 @@ export type LiveKind = "departure" | "arrive" | "swap";
 
 export type VersionFeature = {
   title: string;
+  /** Its short name on the tabs of the "What's new" panel. */
+  tab?: string;
   /** What changed. */
   text: string;
   /** Names of the examples. The first one is shown; the others have a button. */
@@ -37,14 +39,14 @@ export type Version = {
   also?: string[];
 };
 
-export type Media = { src: string; width: number; height: number; video: boolean };
+export type Media = { src: string; width: number; height: number; video: boolean; /** A picture of the end of a film, shown when films do not start by themselves. */ poster?: string };
 
 /** The recording of an example, or null when the file is not in version-media.json. */
 export function mediaOf(version: string, name: string, side: "before" | "now"): Media | null {
   for (const ext of ["mp4", "webp"]) {
     const src = `${version}/${name}-${side}.${ext}`;
     const size = (sizes as Record<string, number[]>)[src];
-    if (size) return { src: `/versions/${src}`, width: size[0], height: size[1], video: ext === "mp4" };
+    if (size) return { src: `/versions/${src}`, width: size[0], height: size[1], video: ext === "mp4", poster: ext === "mp4" && `${version}/${name}-${side}.webp` in sizes ? `/versions/${version}/${name}-${side}.webp` : undefined };
   }
   return null;
 }
@@ -59,23 +61,31 @@ export const VERSIONS: Version[] = [
     features: [
       {
         title: "The boarding pass",
-        text: "You could only say what you had studied at the end of a session. Now the ticket next to Start session opens a boarding pass with your courses and activities, and the summary is filled in for you. It is optional.",
+        tab: "Boarding pass",
+        text: "The ticket at the end of Start session opens a boarding pass. Choose a course and an activity, or add new ones, then press Board. In a hurry? Start session still starts at once.",
         examples: one("pass"),
-        href: { label: "Open the dashboard", to: "/" },
+      },
+      {
+        title: "The summary is already filled in",
+        tab: "Summary",
+        text: "When you stop the timer, the course and activity from your boarding pass are already chosen. You only add your notes. Without a boarding pass, the summary opens as before.",
+        examples: one("summary"),
       },
       {
         title: "The panel on the terminal roof",
-        text: "In focus mode, a panel comes out of the roof with the course and the activity. Click it to change them. Without a course, the terminal looks as before.",
+        tab: "Roof panel",
+        text: "In focus mode, a panel rises out of the roof with your course and activity. Click it to change them while you study.",
         examples: one("panel"),
       },
       {
         title: "Friends see what you study",
-        text: "The course was in small print next to the timer. Now the course and the activity are on the roof above the gate, and on the Friends page. Settings, Account can hide them.",
+        tab: "Friends",
+        text: "Your course and activity are on the roof when friends visit you, and on the Friends page. You can hide them in the settings.",
         examples: [
-          { name: "visit", label: "Visit" },
-          { name: "friends", label: "Map" },
+          { name: "visit", label: "On a visit" },
+          { name: "friends", label: "On the map" },
         ],
-        href: { label: "Open the friends", to: "/world" },
+        href: { label: "Open the settings", to: "/settings" },
       },
     ],
   },

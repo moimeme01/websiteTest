@@ -1,15 +1,12 @@
 "use client";
 import Link from "next/link";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import Gate, { type GatePlay } from "@/components/Gate";
+import { Compare, Overlay } from "@/components/VersionCompare";
 import WeekDeparture, { type Departure } from "@/components/WeekDeparture";
-import { BASE_PATH } from "@/config/base-path";
 import { PLANE_CLASSES } from "@/config/planes";
-import { VERSIONS, mediaOf, type LiveKind, type Media, type Version, type VersionFeature } from "@/config/version-gallery";
+import { VERSIONS, mediaOf, type LiveKind, type Version, type VersionFeature } from "@/config/version-gallery";
 import { demoDeparture, demoPlay } from "@/lib/recap-demo";
-
-/** Seconds between the end of the longest film of a pair and the next round. */
-const PAUSE_S = 1.5;
 
 /** Every version with its new features, before and now (see config/version-gallery.ts). */
 export default function VersionGallery() {
@@ -83,138 +80,6 @@ function Feature({ v, f }: { v: Version; f: VersionFeature }) {
         )}
       </Compare>
     </section>
-  );
-}
-
-type CompareProps = { title: string; before: Media | null; now: Media | null; missing?: string; from?: string; to: string; children?: React.ReactNode };
-
-/** Two recordings side by side. Films start together, and start again together. */
-function Compare({ title, before, now, missing, from, to, children }: CompareProps) {
-  const box = useRef<HTMLDivElement>(null);
-  const [paused, setPaused] = useState(false);
-  const [zoom, setZoom] = useState<{ media: Media; label: string } | null>(null);
-  const films = !!before?.video || !!now?.video;
-
-  useEffect(() => {
-    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) setPaused(true);
-  }, []);
-
-  // They play only while they are on the screen, not paused and not enlarged.
-  const still = paused || !!zoom;
-  useEffect(() => {
-    const el = box.current;
-    if (!el || !films) return;
-    const list = [...el.querySelectorAll("video")];
-    let seen = false;
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const go = () => {
-      if (seen && !still) list.forEach((x) => !x.ended && x.play().catch(() => {}));
-      else list.forEach((x) => x.pause());
-    };
-    const again = () => {
-      if (!list.every((x) => x.ended)) return;
-      clearTimeout(timer);
-      timer = setTimeout(() => {
-        list.forEach((x) => (x.currentTime = 0));
-        if (seen && !still) list.forEach((x) => x.play().catch(() => {}));
-      }, PAUSE_S * 1000);
-    };
-    const eye = new IntersectionObserver(
-      ([e]) => {
-        seen = e.isIntersecting;
-        go();
-        again();
-      },
-      { threshold: 0.35 },
-    );
-    eye.observe(el);
-    list.forEach((x) => x.addEventListener("ended", again));
-    return () => {
-      eye.disconnect();
-      clearTimeout(timer);
-      list.forEach((x) => x.removeEventListener("ended", again));
-    };
-  }, [films, still]);
-
-  const restart = () => {
-    box.current?.querySelectorAll("video").forEach((x) => {
-      x.currentTime = 0;
-      x.play().catch(() => {});
-    });
-    setPaused(false);
-  };
-
-  const side = (label: string, version: string, media: Media | null, chip: string) => (
-    <figure>
-      <figcaption>
-        <span className={chip}>{label}</span> Version {version}
-      </figcaption>
-      {media ? (
-        <button type="button" className="shot" onClick={() => setZoom({ media, label: `${title}, ${label.toLowerCase()}` })} aria-label={`Enlarge: ${title}, ${label.toLowerCase()}`}>
-          <Picture media={media} alt={`${title}, ${label.toLowerCase()} (version ${version})`} />
-        </button>
-      ) : (
-        <div className="shot none">{missing ?? "No recording."}</div>
-      )}
-    </figure>
-  );
-
-  return (
-    <>
-      <div className="compare" ref={box}>
-        {from && side("Before", from, before, "chip")}
-        {side("Now", to, now, "chip dark")}
-      </div>
-      <div className="row wrap">
-        {films && (
-          <>
-            <button type="button" className="btn ghost" onClick={() => setPaused(!paused)}>
-              {paused ? "Play" : "Pause"}
-            </button>
-            <button type="button" className="btn ghost" onClick={restart}>
-              From the start
-            </button>
-          </>
-        )}
-        {children}
-      </div>
-      {zoom && (
-        <Overlay label={zoom.label} className="zoomed" onClose={() => setZoom(null)}>
-          <Picture media={zoom.media} alt={zoom.label} controls />
-        </Overlay>
-      )}
-    </>
-  );
-}
-
-function Picture({ media, alt, controls = false }: { media: Media; alt: string; controls?: boolean }) {
-  const src = BASE_PATH + media.src;
-  const size = { width: media.width, height: media.height };
-  // Next's image service is not needed: the files are already small.
-  // eslint-disable-next-line @next/next/no-img-element
-  if (!media.video) return <img src={src} alt={alt} loading="lazy" {...size} />;
-  return <video src={src} aria-label={alt} muted playsInline preload="metadata" controls={controls} autoPlay={controls} loop={controls} {...size} />;
-}
-
-/** A dialog that closes with Escape, the button, or a click next to it. */
-function Overlay({ label, className, onClose, children }: { label: string; className: string; onClose: () => void; children: React.ReactNode }) {
-  useEffect(() => {
-    const key = (e: KeyboardEvent) => e.key === "Escape" && onClose();
-    window.addEventListener("keydown", key);
-    return () => window.removeEventListener("keydown", key);
-  }, [onClose]);
-  return (
-    <div className="overlay" onClick={(e) => e.target === e.currentTarget && onClose()}>
-      <div className={`dialog ${className}`} role="dialog" aria-modal="true" aria-label={label}>
-        <div className="between">
-          <b>{label}</b>
-          <button type="button" className="btn ghost sm" onClick={onClose} autoFocus>
-            Close
-          </button>
-        </div>
-        {children}
-      </div>
-    </div>
   );
 }
 
