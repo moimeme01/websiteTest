@@ -1,4 +1,6 @@
 "use client";
+import { useState } from "react";
+import BoardingPass, { TicketIcon } from "./BoardingPass";
 import { useTimer } from "./TimerProvider";
 import { fmtClock } from "@/lib/time";
 
@@ -10,14 +12,41 @@ export function PlayIcon() {
   );
 }
 
+/**
+ * Start session. Its torn end, the ticket, opens the boarding pass to choose a
+ * course and an activity first. That is optional: the button itself starts at once.
+ */
+export function StartButton() {
+  const { timer, busy, act } = useTimer();
+  const [open, setOpen] = useState(false);
+  const off = busy || timer.state === "stopped";
+  return (
+    <div className="start">
+      <button type="button" className="btn go" onClick={() => act("start")} disabled={off}>
+        <PlayIcon /> Start session
+      </button>
+      <button type="button" className="start-ticket" data-pass-toggle aria-expanded={open} aria-haspopup="dialog" aria-label="Choose a course and an activity" title="Choose a course and an activity" onClick={() => setOpen(!open)} disabled={off}>
+        <TicketIcon />
+      </button>
+      {open && !off && (
+        <BoardingPass
+          start={null}
+          submit="Board"
+          onClose={() => setOpen(false)}
+          onSubmit={(job) => {
+            setOpen(false);
+            act("start", 0, job);
+          }}
+        />
+      )}
+    </div>
+  );
+}
+
 export default function SessionControls({ showFocus = true }: { showFocus?: boolean }) {
   const { timer, elapsed, busy, act, fly } = useTimer();
   if (timer.state === "idle" || timer.state === "stopped") {
-    return (
-      <button type="button" className="btn go" onClick={() => act("start")} disabled={busy || timer.state === "stopped"}>
-        <PlayIcon /> Start session
-      </button>
-    );
+    return <StartButton />;
   }
   const paused = timer.state === "paused";
   return (

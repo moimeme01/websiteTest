@@ -1,9 +1,12 @@
 "use client";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import HangarCanvas from "@/components/HangarCanvas";
 import { useTimer } from "@/components/TimerProvider";
 import { useLiveBuild } from "@/components/useLiveBuild";
-import { PlayIcon } from "@/components/SessionControls";
+import { StartButton } from "@/components/SessionControls";
+import BoardingPass from "@/components/BoardingPass";
+import { PANEL_BOX } from "@/lib/hangar";
+import { roofPanel } from "@/lib/roof-panel";
 import { liveryFor } from "@/config/airlines";
 import type { BuildClass } from "@/lib/build";
 import type { WarTag } from "@/lib/war";
@@ -34,6 +37,13 @@ export default function FocusView({ baseMs, classes, weekKey, weekStartIso, stat
   const active = timer.state === "running" || timer.state === "paused";
   const paused = timer.state === "paused";
   const [sky, setSky] = useState("day");
+  const [pass, setPass] = useState(false);
+  const job = active ? (timer.job ?? null) : null;
+  const panel = roofPanel(job && { course: job.course?.name ?? null, color: job.course?.color ?? null, activity: job.activity?.name ?? null });
+  // The session was already running when the page opened: its sign is up from the start.
+  const firstJob = useRef<string | null>(null);
+  if (active && firstJob.current === null) firstJob.current = elapsed > 15_000 ? JSON.stringify(job) : "";
+  const what = [job?.course?.name, job?.activity?.name].filter(Boolean).join(", ");
 
   useEffect(() => {
     const upd = () => setSky(skyFor(new Date().getHours()));
@@ -85,9 +95,7 @@ export default function FocusView({ baseMs, classes, weekKey, weekStartIso, stat
               </button>
             </>
           ) : (
-            <button type="button" className="btn go" onClick={() => act("start")} disabled={busy || timer.state === "stopped"}>
-              <PlayIcon /> Start session
-            </button>
+            <StartButton />
           )}
           <button type="button" className="btn ghost sm" onClick={() => fly("out", "/")}>
             Dashboard <span className="lbl">Esc</span>
@@ -97,11 +105,33 @@ export default function FocusView({ baseMs, classes, weekKey, weekStartIso, stat
 
       <main className="focus-stage">
         <div className="focus-scene">
-          <HangarCanvas
-            scene={{ status, model: p.targetModel, size: p.targetSize, parts: p.parts, pieceFrac: p.pieceFrac, ready: p.readyModel, seed: weekKey, war }}
-            animate={active && !paused}
-            alt={p.next ? `Hangar: a ${p.next.name} on the assembly stand, ${p.piecesDone} of ${p.pieces} pieces done. The crane lowers the next piece as you study.` : "Hangar with the finished plane"}
-          />
+          <div className="hangar-frame">
+            <HangarCanvas
+              scene={{ status, model: p.targetModel, size: p.targetSize, parts: p.parts, pieceFrac: p.pieceFrac, ready: p.readyModel, seed: weekKey, war, panel }}
+              animate={active && !paused}
+              settled={!!job && JSON.stringify(job) === firstJob.current}
+              alt={p.next ? `Hangar: a ${p.next.name} on the assembly stand, ${p.piecesDone} of ${p.pieces} pieces done. The crane lowers the next piece as you study.` : "Hangar with the finished plane"}
+            />
+            {active && (
+              <div className="panel-spot" style={{ left: `${PANEL_BOX.left * 100}%`, top: `${PANEL_BOX.top * 100}%`, width: `${PANEL_BOX.width * 100}%`, height: `${PANEL_BOX.height * 100}%` }}>
+                <button type="button" className={panel ? "" : "none"} data-pass-toggle aria-expanded={pass} aria-haspopup="dialog" aria-label={what ? `Studying ${what}. Change` : "Choose a course and an activity"} title={what ? "Change the course or activity" : "Choose a course and an activity"} onClick={() => setPass(!pass)}>
+                  {!panel && <span>+ Course</span>}
+                </button>
+                {pass && (
+                  <BoardingPass
+                    className="over"
+                    start={job}
+                    submit={job ? "Change" : "Show"}
+                    onClose={() => setPass(false)}
+                    onSubmit={(j) => {
+                      setPass(false);
+                      act("job", 0, j);
+                    }}
+                  />
+                )}
+              </div>
+            )}
+          </div>
           {paused && <div className="focus-paused">Paused · the crew is on a coffee break</div>}
         </div>
 

@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { arriving, arrivingSeconds, renderGates, type Anchor, type GateScene } from "@/lib/gate";
 import { textScaleFor } from "@/lib/iso";
 import StatusTag from "./StatusTag";
+import { RISE_S, riseEase, roofPanel } from "@/lib/roof-panel";
 import type { GatePlane, Status } from "@/lib/social";
 import type { ChatMessage } from "@/lib/social";
 
@@ -17,7 +18,8 @@ export const bubblesOf = (list: ChatMessage[], mine: boolean) => list.filter((m)
 /**
  * Two planes at two gates next to each other: the host's (behind) and the
  * visitor's (in front), each with its owner's chat bubbles. Whoever is studying
- * has a follow-me car next to the plane, with their timer on its board.
+ * has a follow-me car next to the plane, with their timer on its board, and a
+ * sign on the terminal roof with the course and activity (if they share it).
  */
 export default function GateDuo({ host, visitor, arrive }: { host: Side; visitor: Side; arrive: boolean }) {
   const box = useRef<HTMLDivElement>(null);
@@ -31,14 +33,16 @@ export default function GateDuo({ host, visitor, arrive }: { host: Side; visitor
   // Start of each running timer on this computer's clock (null: not studying).
   const since = (s: Status | null) => (s?.kind === "studying" ? Date.now() - (s.ms ?? 0) : null);
   const timers = useRef<(number | null)[]>([null, null]);
+  // The signs already up, and when a new one started to rise.
+  const signs = useRef<{ key: string; at: number }[] | null>(null);
   const [hs, vs] = [host.status, visitor.status];
   useEffect(() => {
     timers.current = [since(hs), since(vs)];
   }, [hs, vs]);
   // Both stands wear the host's skin; each plane keeps its own paint.
   const scenes: [GateScene, GateScene] = [
-    { status: host.plane.code ? "building" : "closed", model: host.plane.model, tier: host.plane.tier, seed: host.plane.seed, code: host.plane.code, war: host.plane.war, paint: host.plane.paint },
-    { status: "parked", model: visitor.plane.model, tier: visitor.plane.tier, seed: visitor.plane.seed, code: host.plane.nextCode ?? "V1", war: host.plane.war, paint: visitor.plane.paint },
+    { status: host.plane.code ? "building" : "closed", model: host.plane.model, tier: host.plane.tier, seed: host.plane.seed, code: host.plane.code, war: host.plane.war, paint: host.plane.paint, panel: roofPanel(hs) },
+    { status: "parked", model: visitor.plane.model, tier: visitor.plane.tier, seed: visitor.plane.seed, code: host.plane.nextCode ?? "V1", war: host.plane.war, paint: visitor.plane.paint, panel: roofPanel(vs) },
   ];
   const json = JSON.stringify(scenes);
 
@@ -60,7 +64,20 @@ export default function GateDuo({ host, visitor, arrive }: { host: Side; visitor
     let known = "";
     const arrival = arrive && !reduce ? arrivingSeconds(sc[1]) : 0; // also works out the routes, before the clock starts
     if (!t0.current) t0.current = performance.now();
+    const keys = sc.map((x) => JSON.stringify(x.panel ?? null));
+    // Those of the first picture are up already; a later one rises.
+    signs.current = keys.map((key, i) => {
+      const old = signs.current?.[i];
+      return old?.key === key ? old : { key, at: signs.current && !reduce ? performance.now() : -Infinity };
+    });
     const paint = (t: number) => {
+      let rising = false;
+      sc.forEach((x, i) => {
+        if (!x.panel) return;
+        const up = (performance.now() - signs.current![i].at) / 1000 / RISE_S;
+        if (up < 1) rising = true;
+        x.panel.rise = riseEase(up);
+      });
       const since = (performance.now() - t0.current) / 1000;
       const moving = since < arrival;
       sc.forEach((x, i) => (x.studyMs = timers.current[i] === null ? null : Date.now() - timers.current[i]!));
@@ -71,7 +88,7 @@ export default function GateDuo({ host, visitor, arrive }: { host: Side; visitor
         setSpots(a);
       }
       if (!moving || since > 3) setDocked(true);
-      return moving;
+      return moving || rising;
     };
     if (reduce) {
       paint(0);
@@ -121,7 +138,7 @@ export default function GateDuo({ host, visitor, arrive }: { host: Side; visitor
               )}
               <div className={`plate${s.status?.kind === "studying" ? " busy" : ""}`}>
                 <b>{s.mine ? "You" : s.name}</b>
-                {(s.status?.kind === "studying" || s.status?.kind === "break") && <StatusTag status={s.status} />}
+                {(s.status?.kind === "studying" || s.status?.kind === "break") && <StatusTag status={s.status} timerOnly />}
               </div>
             </div>
           );

@@ -4,6 +4,7 @@ import { PLANE_CLASSES } from "@/config/planes";
 import { DEFAULT_DAILY_GOAL_MIN, DEFAULT_TERMINALS, DEFAULT_WEEKLY_GOAL_H, SCHOOL_YEAR_START_MONTH } from "@/config/airport";
 import { dayKey, weekStart } from "./time";
 import type { BlocusPeriod } from "./war";
+import { cleanJob, type Job } from "./job";
 
 /**
  * Everything here belongs to one user: the first argument `uid` is always the
@@ -171,12 +172,45 @@ export function currentSession(uid: number): SessionRow | null {
 
 const iso = (ms: number) => new Date(ms).toISOString();
 
-export function startTimer(uid: number, at = Date.now()): SessionRow {
+export function startTimer(uid: number, at = Date.now(), job: unknown = null): SessionRow {
   return db().transaction(() => {
     const cur = currentSession(uid);
     if (cur) return cur;
     db().prepare("INSERT INTO sessions (user_id, start_at, created_at, ping_at) VALUES (?, ?, ?, ?)").run(uid, iso(at), nowIso(), nowIso());
+    setJob(uid, job);
     return currentSession(uid)!;
+  })();
+}
+
+/** The course and activity of a session, as chosen on the boarding pass. */
+export function jobOf(s: SessionRow): Job | null {
+  const course = s.course_id ? (db().prepare("SELECT id, name, color FROM courses WHERE id = ?").get(s.course_id) as Job["course"]) : null;
+  const activity = s.activity_id ? (db().prepare("SELECT id, name FROM activities WHERE id = ?").get(s.activity_id) as Job["activity"]) : null;
+  return cleanJob({ course: course ?? null, activity: activity ?? null });
+}
+
+/**
+ * Set the course and activity of the current session. A new name is created
+ * first (or found, if it exists already). Something that can't be used, such
+ * as a course deleted in another tab, is left empty: it must never stop the
+ * timer from starting.
+ */
+export function setJob(uid: number, input: unknown) {
+  db().transaction(() => {
+    const cur = currentSession(uid);
+    if (!cur) return;
+    const j = (input ?? {}) as { [k in "course" | "activity"]?: { id?: unknown; name?: unknown; color?: unknown } | null };
+    const pick = (table: "courses" | "activities", v: { id?: unknown; name?: unknown; color?: unknown } | null | undefined): number | null => {
+      if (!v) return null;
+      if (v.id != null) return (db().prepare(`SELECT id FROM ${table} WHERE id = ? AND user_id = ?`).get(Number(v.id), uid) as { id: number } | undefined)?.id ?? null;
+      const name = String(v.name ?? "").trim().slice(0, 80);
+      if (!name) return null;
+      const all = table === "courses" ? listCourses(uid, false) : listActivities(uid);
+      const known = all.find((x) => x.name.toLowerCase() === name.toLowerCase());
+      if (known) return known.id;
+      return table === "courses" ? createCourse(uid, name, /^#[0-9a-f]{6}$/i.test(String(v.color)) ? String(v.color) : "#8fa9bf") : createActivity(uid, name);
+    };
+    db().prepare("UPDATE sessions SET course_id = ?, activity_id = ? WHERE id = ?").run(pick("courses", j.course), pick("activities", j.activity), cur.id);
   })();
 }
 

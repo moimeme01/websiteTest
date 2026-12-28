@@ -267,7 +267,7 @@ const GLYPHS: Record<string, string> = {
  * text instead of drawing it; the text is then drawn on top of the scene at a
  * finer pixel size (half-size pixels on a retina screen), so it reads better
  * while keeping the pixel-art look. */
-const FONT7: Record<string, string> = {
+export const FONT7: Record<string, string> = {
   "A": "01110100011000111111100011000110001",
   "B": "11110100011000111110100011000111110",
   "C": "01110100011000010000100001000101110",
@@ -361,6 +361,14 @@ function flushText(ctx: CanvasRenderingContext2D, list: QueuedText[], scale: num
   }
 }
 
+/** What is drawn on the full-size canvas after the scene, in canvas pixels × `scale`. */
+type FinePainter = (ctx: CanvasRenderingContext2D, scale: number) => void;
+let fineLayer: FinePainter[] | null = null;
+/** Draw something finer than the pixels of the scene, on top of it (only inside `hiResRender`). */
+export function onFineLayer(fn: FinePainter) {
+  fineLayer?.push(fn);
+}
+
 let baseCanvas: HTMLCanvasElement | null = null;
 /**
  * Draw a scene on a base canvas of w×h, copy it `scale` times bigger to `out`
@@ -372,10 +380,14 @@ export function hiResRender(out: HTMLCanvasElement, w: number, h: number, scale:
   if (baseCanvas.height !== h) baseCanvas.height = h;
   beginText(scale);
   let q: QueuedText[] = [];
+  let fine: FinePainter[] = [];
+  fineLayer = [];
   try {
     draw(baseCanvas);
   } finally {
     q = takeText();
+    fine = fineLayer;
+    fineLayer = null;
   }
   const W = Math.round(w * scale);
   const H = Math.round(h * scale);
@@ -386,6 +398,7 @@ export function hiResRender(out: HTMLCanvasElement, w: number, h: number, scale:
   o.clearRect(0, 0, W, H);
   o.drawImage(baseCanvas, 0, 0, w, h, 0, 0, W, H);
   flushText(o, q, scale);
+  for (const f of fine) f(o, scale);
 }
 
 /** 2 on retina-class screens, 1 otherwise. */

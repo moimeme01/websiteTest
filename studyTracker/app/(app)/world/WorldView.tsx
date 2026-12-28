@@ -213,7 +213,7 @@ export default function WorldView({ airports, requests, username }: { airports: 
               <button className="btn">Ask</button>
             </form>
             <p className="lbl" style={{ marginBottom: 0 }}>
-              Your username is <b>@{username}</b>. Friends see your airport, your hours and when you study, never your notes. Change it in Settings → Account.
+              Your username is <b>@{username}</b>. Friends see your airport, your hours, and when and what you study, never your notes. Change it in Settings → Account.
             </p>
             {msg && (
               <p role="status" className={msg.ok ? "" : "error"} style={{ marginBottom: 0, fontSize: 13 }}>

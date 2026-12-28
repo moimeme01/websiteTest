@@ -3,6 +3,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import { usePathname, useRouter } from "next/navigation";
 import type { Status } from "@/lib/social";
 import { api, isOffline } from "@/lib/client";
+import { cleanJob, type Job } from "@/lib/job";
 
 export type TimerState = {
   state: "idle" | "running" | "paused" | "stopped";
@@ -10,13 +11,18 @@ export type TimerState = {
   start_at?: string;
   end_at?: string | null;
   elapsed_ms?: number;
+  /** Course and activity chosen on the boarding pass. */
+  job?: Job | null;
   /** The timer ran this long with no page open (0 = no question to ask). */
   away_ms?: number;
 };
 
-type Action = "start" | "pause" | "resume" | "stop" | "discard";
+type Action = "start" | "pause" | "resume" | "stop" | "discard" | "job";
 /** An action made without connection, sent when it is back. */
-type Queued = { action: Action; at: number };
+type Queued = { action: Action; at: number; job?: Job | null };
+
+/** What the boarding pass offers: courses in use and activities. */
+export type JobOptions = { courses: { id: number; name: string; color: string }[]; activities: { id: number; name: string }[] };
 
 type FlyDir = "in" | "out";
 
@@ -32,7 +38,9 @@ type Ctx = {
   online: boolean;
   /** Actions waiting for the connection. */
   waiting: number;
-  act: (action: Action, agoMs?: number) => Promise<void>;
+  /** `job` goes with "start" (optional) and "job". */
+  act: (action: Action, agoMs?: number, job?: Job | null) => Promise<void>;
+  options: JobOptions;
   reload: () => Promise<void>;
   /** Zoom into the construction site (in) or back out to the dashboard (out). */
   fly: (dir: FlyDir, href: string) => Promise<void>;
@@ -96,9 +104,10 @@ const PING_MS = 60_000;
 const RETRY_MS = 8_000;
 
 /** What an action does to the timer, for the moments without connection. */
-function applyLocally(t: TimerState, elapsed: number, action: Action): TimerState {
+function applyLocally(t: TimerState, elapsed: number, action: Action, job: Job | null): TimerState {
   const now = new Date().toISOString();
-  if (action === "start" && t.state === "idle") return { state: "running", start_at: now, elapsed_ms: 0 };
+  if (action === "start" && t.state === "idle") return { state: "running", start_at: now, elapsed_ms: 0, job };
+  if (action === "job" && t.state !== "idle") return { ...t, elapsed_ms: elapsed, job };
   if (action === "pause" && t.state === "running") return { ...t, state: "paused", elapsed_ms: elapsed };
   if (action === "resume" && (t.state === "paused" || t.state === "stopped")) return { ...t, state: "running", end_at: null, elapsed_ms: elapsed };
   if (action === "stop" && (t.state === "running" || t.state === "paused")) return { ...t, state: "stopped", end_at: now, elapsed_ms: elapsed };
@@ -106,7 +115,7 @@ function applyLocally(t: TimerState, elapsed: number, action: Action): TimerStat
   return t;
 }
 
-export default function TimerProvider({ user, children }: { user: string; children: React.ReactNode }) {
+export default function TimerProvider({ user, options, children }: { user: string; options: JobOptions; children: React.ReactNode }) {
   const router = useRouter();
   const pathname = usePathname();
   const pathRef = useRef(pathname);
@@ -155,7 +164,7 @@ export default function TimerProvider({ user, children }: { user: string; childr
         while (queue.current.length) {
           const [q, ...rest] = queue.current;
           try {
-            await api("/api/timer", "POST", { action: q.action, ago_ms: Date.now() - q.at });
+            await api("/api/timer", "POST", { action: q.action, ago_ms: Date.now() - q.at, job: q.job });
           } catch (e) {
             const status = (e as { status?: number }).status ?? 0;
             // Refused for good (4xx, but not "log in again"): drop it. Otherwise try again later.
@@ -277,23 +286,25 @@ export default function TimerProvider({ user, children }: { user: string; childr
   latest.current = { timer, base };
 
   const act = useCallback(
-    async (action: Action, agoMs = 0) => {
+    async (action: Action, agoMs = 0, chosen: Job | null = null) => {
+      const job = cleanJob(chosen);
       const at = Date.now() - agoMs;
       const { timer: t, base: b } = latest.current;
       setBusy(true);
       let sent = false;
       try {
         await flush();
-        apply(await api<TimerState>("/api/timer", "POST", { action, ago_ms: agoMs }));
+        apply(await api<TimerState>("/api/timer", "POST", { action, ago_ms: agoMs, job }));
         setOnline(true);
         sent = true;
-        if (action === "discard") router.refresh();
+        // Also when a new course or activity was created: the lists on the page need it.
+        if (action === "discard" || (job && (job.course?.id === null || job.activity?.id === null))) router.refresh();
       } catch (e) {
         if (!isOffline(e) && (e as { status?: number }).status !== 401) throw e;
         // No connection (or logged out): do it here, and tell the server later.
         if (isOffline(e)) setOnline(false);
-        keepQueue([...queue.current, { action, at }]);
-        apply(applyLocally(t, t.state === "running" ? b.ms + at - b.at : b.ms, action));
+        keepQueue([...queue.current, { action, at, job }]);
+        apply(applyLocally(t, t.state === "running" ? b.ms + at - b.at : b.ms, action, job));
       } finally {
         setBusy(false);
       }
@@ -308,10 +319,10 @@ export default function TimerProvider({ user, children }: { user: string; childr
 
   const flying = flyState !== null;
   const myStatus = useMemo<Status | null>(
-    () => (timer.state === "running" || timer.state === "paused" ? { kind: timer.state === "running" ? "studying" : "break", course: null, ms: base.ms + (timer.state === "running" ? Math.max(0, Date.now() - base.at) : 0), seen: null } : null),
-    [timer.state, base],
+    () => (timer.state === "running" || timer.state === "paused" ? { kind: timer.state === "running" ? "studying" : "break", course: timer.job?.course?.name ?? null, color: timer.job?.course?.color ?? null, activity: timer.job?.activity?.name ?? null, ms: base.ms + (timer.state === "running" ? Math.max(0, Date.now() - base.at) : 0), seen: null } : null),
+    [timer.state, timer.job, base],
   );
-  const value = useMemo(() => ({ timer, elapsed, myStatus, busy, online, waiting, act, reload, fly, flying }), [timer, elapsed, myStatus, busy, online, waiting, act, reload, fly, flying]);
+  const value = useMemo(() => ({ timer, elapsed, myStatus, busy, online, waiting, act, options, reload, fly, flying }), [timer, elapsed, myStatus, busy, online, waiting, act, options, reload, fly, flying]);
   return (
     <TimerCtx.Provider value={value}>
       {children}

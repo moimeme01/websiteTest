@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useTimer } from "./TimerProvider";
 import { api, fromLocalInput, toLocalInput } from "@/lib/client";
@@ -25,11 +25,19 @@ function className(ms: number, steps: PlaneStep[]) {
   return n;
 }
 
-export default function EndSessionDialog({ courses, activities, weekMs, weekStartIso, planeSteps }: Props) {
+/** The list, plus the chosen one when it is not in it (archived, or created a moment ago). */
+const withChosen = <T extends Option>(list: T[], chosen: { id: number | null; name: string } | null | undefined): Option[] =>
+  chosen?.id != null && !list.some((x) => x.id === chosen.id) ? [...list, chosen as Option] : list;
+
+export default function EndSessionDialog({ courses: allCourses, activities: allActivities, weekMs, weekStartIso, planeSteps }: Props) {
   const router = useRouter();
   const { timer, act, reload, flying, online, waiting } = useTimer();
   // Wait for the zoom back to the dashboard before asking for the details.
   const open = timer.state === "stopped" && !flying;
+  // Chosen on the boarding pass (null when nothing was chosen).
+  const job = timer.job ?? null;
+  const courses = withChosen(allCourses, job?.course);
+  const activities = withChosen(allActivities, job?.activity);
 
   const [courseId, setCourseId] = useState<number | null>(null);
   const [activityId, setActivityId] = useState<number | null>(null);
@@ -48,20 +56,23 @@ export default function EndSessionDialog({ courses, activities, weekMs, weekStar
       setStart(toLocalInput(timer.start_at));
       setEnd(toLocalInput(timer.end_at));
       setNotes("");
-      setActivityId(null);
-      setCourseId(courses[0]?.id ?? null);
+      setActivityId(job?.activity?.id ?? null);
+      setNewActivity(null);
+      setCourseId(job?.course?.id ?? courses[0]?.id ?? null);
       setNewCourse(courses.length ? null : "");
       setConfirmDiscard(false);
       setError("");
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open]);
+    // The ids of a new course arrive a little later when the session stopped without connection.
+  }, [open, job?.course?.id, job?.activity?.id]);
 
   const durationMs = timer.elapsed_ms ?? 0;
   const inThisWeek = timer.start_at ? new Date(timer.start_at) >= new Date(weekStartIso) : false;
   const before = weekMs;
   const after = inThisWeek ? weekMs + durationMs : weekMs;
-  const pills = useMemo(() => courses.slice(0, 5), [courses]);
+  // The first five courses, with the one from the boarding pass always among them.
+  const pills = [...courses].sort((a, b) => Number(b.id === job?.course?.id) - Number(a.id === job?.course?.id)).slice(0, 5);
 
   if (!open) return null;
 

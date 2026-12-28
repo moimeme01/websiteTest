@@ -34,7 +34,7 @@ export default function VisitView({ me, friend, landed }: { me: WorldAirport; fr
 
   return (
     <>
-      <div className="row wrap">
+      <div className="row wrap visit-head">
         <StatusTag status={status} />
         {friend.demo && <span className="chip">Example friend</span>}
         {p.war && (
