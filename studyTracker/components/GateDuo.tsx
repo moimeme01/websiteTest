@@ -1,12 +1,11 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
-import { renderGates, type Anchor, type GateScene } from "@/lib/gate";
+import { arriving, arrivingSeconds, renderGates, type Anchor, type GateScene } from "@/lib/gate";
 import { textScaleFor } from "@/lib/iso";
 import StatusTag from "./StatusTag";
 import type { GatePlane, Status } from "@/lib/social";
 import type { ChatMessage } from "@/lib/social";
 
-const ARRIVE_S = 6;
 /** A bubble stays over the plane this long. */
 const BUBBLE_MS = 45_000;
 
@@ -59,18 +58,19 @@ export default function GateDuo({ host, visitor, arrive }: { host: Side; visitor
     let raf = 0;
     let last = 0;
     let known = "";
+    const arrival = arrive && !reduce ? arrivingSeconds(sc[1]) : 0; // also works out the routes, before the clock starts
     if (!t0.current) t0.current = performance.now();
     const paint = (t: number) => {
-      const u = arrive && !reduce ? (performance.now() - t0.current) / 1000 / ARRIVE_S : 1;
-      const moving = u < 1;
+      const since = (performance.now() - t0.current) / 1000;
+      const moving = since < arrival;
       sc.forEach((x, i) => (x.studyMs = timers.current[i] === null ? null : Date.now() - timers.current[i]!));
-      const a = renderGates(canvas, moving ? [sc[0], { ...sc[1], anim: { kind: "arrive", u } }] : sc, t, width, textScaleFor());
+      const a = renderGates(canvas, moving ? [sc[0], { ...sc[1], anim: arriving(sc[1], since) }] : sc, t, width, textScaleFor());
       const k = JSON.stringify(a);
       if (k !== known) {
         known = k;
         setSpots(a);
       }
-      if (u > 0.5) setDocked(true);
+      if (!moving || since > 3) setDocked(true);
       return moving;
     };
     if (reduce) {

@@ -19,7 +19,8 @@
  */
 import type { PlaneModel } from "@/config/plane-models";
 import { liveryFor } from "@/config/airlines";
-import { drawGate, fitGate, gateTier, layout, pushTug, GATE_RATIO, withGatePalette, type GateScene } from "./gate";
+import { drawGate, drawRoad, fitGate, gateTier, layout, pushTug, standOf, trafficSeconds, GATE_RATIO, withGatePalette, type GateScene } from "./gate";
+import { discsOf, moveAt, planRoute, type Env, type Pose, type Unit } from "./ground-traffic";
 import { C, Iso, drawPlane, drawTree, getModel, hash, hiResRender, mix, planeBox, withOutline, type PlanePart, type P2, type RGB } from "./iso";
 import { drawCastShadow } from "./plane";
 
@@ -89,6 +90,29 @@ const side = (scene: GateScene): Side => {
   return { scene, m, lay: layout(m, gateTier(m, scene.tier)), lv: liveryFor(scene.seed, m, scene.paint === undefined ? scene.war : scene.paint) };
 };
 
+/** Where the tug holds a plane: just ahead of its nose. */
+const hookOf = (mv: { nose: P2; ang: number }) => ({ x: mv.nose[0] - Math.cos(mv.ang) * 0.5, y: mv.nose[1] - Math.sin(mv.ang) * 0.5 });
+
+/** Routes of the tug, in the stand's axes: from the service road to the nose, and from the end of the push-back to its slot. */
+function tugRoutes(p: Side, pushed: { nose: P2; ang: number }) {
+  const tier = gateTier(p.m, p.scene.tier);
+  const { units, home, env } = standOf(p.m, tier, !!p.scene.war);
+  const { XN, YP, L, fw, x1, y1 } = p.lay;
+  const known = units.find((u) => u.id === "tug");
+  const size = tier >= 4 ? { len: 3, w: 1.9, h: 1.6 } : { len: 2.2, w: 1.4, h: 1.35 };
+  const tug: Unit = known ?? { id: "tug", x: XN - 0.5, y: YP, ang: Math.PI, turn: 1.1, ...size };
+  const parked = units.filter((u) => u !== known && home.has(u.id)).flatMap((u) => discsOf(u, home.get(u.id)));
+  const tugIn = known ? null : planRoute(tug, tug, "lane", env(true), parked, true);
+  // On the way back the stand is empty, and the apron behind it is free too.
+  const hook = hookOf(pushed);
+  const empty = env(false);
+  const wide: Env = { ...empty, x1: Math.max(x1, hook.x + 6), y0: Math.min(empty.y0, hook.y + YP - 6), y1: Math.max(y1, hook.y + YP + 6) };
+  const body = Array.from({ length: Math.ceil(L) }, (_, i) => ({ x: pushed.nose[0] + Math.cos(pushed.ang) * (i + fw), y: pushed.nose[1] + YP + Math.sin(pushed.ang) * (i + fw), r: fw }));
+  const start: Pose = { x: hook.x, y: hook.y + YP, ang: pushed.ang + Math.PI };
+  const tugOut = planRoute(tug, start, home.get("tug") ?? "lane", wide, [...parked, ...body]);
+  return { tugIn, tugOut };
+}
+
 /** `stops`: the plane waits between the steps, so each one ends before the next begins. */
 export function planSwap(fromScene: GateScene, toScene: GateScene, stops = false) {
   const from = side(fromScene);
@@ -113,6 +137,8 @@ export function planSwap(fromScene: GateScene, toScene: GateScene, stops = false
   const land = path([[rwy, near + 400], [rwy, far]]);
   // Holding point: just into the turn to the runway, the nose behind the stop bar.
   const hold = stops ? near + rf + r * 0.2 : out.len;
+  const back = pose(push, push.len, 1.2);
+  const { tugIn, tugOut } = tugRoutes(from, mover(from, back.at, back.dir));
   const exit = path([...arc(taxi + r, far, r, 0, -Math.PI), ...arc(taxi - rt, -rt, rt, 0, Math.PI / 2), [stop(to), 0]]);
 
   /* Timetable, in seconds */
@@ -123,12 +149,16 @@ export function planSwap(fromScene: GateScene, toScene: GateScene, stops = false
     T[name] = { from: start, to: start + dur };
     t = Math.max(t, start + dur);
   };
-  step("clear", 0.3, 3); // trucks to the waiting area
+  // The routes of the vehicles decide how long this takes (a little faster on the big stands).
+  const [clearing, serving] = [trafficSeconds(fromScene, "clear"), trafficSeconds(toScene, "serve")];
+  const rates = { clear: Math.max(1, clearing / 10), serve: Math.max(1, serving / 10) };
+  const tugRate = Math.max(1, (tugOut?.time ?? 0) / 5);
+  step("clear", 0.3, clearing / rates.clear); // trucks to the waiting area
   step("undock", 1.4, 1.6); // jet bridges back
-  step("wide", 2.7, 2.3); // camera back
-  step("push", 4.2, 3.6);
-  step("unhook", 8, 2.6); // tug drives away
-  step("out", stops ? T.unhook.to : 8.9, Math.max(4, hold / speed + 1)); // to the holding point
+  step("wide", Math.max(2.7, T.clear.to - 1.6), 2.3); // camera back
+  step("push", T.clear.to + 0.4, 3.6);
+  step("unhook", T.push.to + 0.2, 0.6 + (tugOut?.time ?? 2) / tugRate); // tug drives away
+  step("out", stops ? T.unhook.to : T.unhook.from + 2.4, Math.max(4, hold / speed + 1)); // to the holding point
   step("line", T.out.to, stops ? Math.max(3, (out.len - hold) / speed + 1.5) : 0); // onto the runway
   step("roll", T.line.to + (stops ? 0 : 0.5), 3); // take-off run
   step("climb", T.roll.to, 2);
@@ -137,9 +167,9 @@ export function planSwap(fromScene: GateScene, toScene: GateScene, stops = false
   step("exit", T.land.to, Math.max(5, exit.len / speed + 1));
   step("close", T.exit.to - 1.4, 2.4); // camera in
   step("dock", T.exit.to + 0.5, 1.5);
-  step("serve", T.exit.to + 0.6, 3.4); // trucks to the new plane
+  step("serve", T.exit.to + 0.6, serving / rates.serve); // trucks to the new plane
 
-  return { from, to, S, L, X1, taxi, rwy, r, near, far, push, out, hold, stops, land, exit, T, swapAt, end: t + 0.3 };
+  return { from, to, S, L, X1, taxi, rwy, r, near, far, push, out, hold, stops, land, exit, rates, tugIn, tugOut, tugRate, T, swapAt, end: t + 0.3 };
 }
 
 /** What is going on, for the caption. */
@@ -162,7 +192,7 @@ export const mover = (p: Side, mid: P2, tail: number, z = 0): Mover => ({ p, mid
 
 /** Speed at lift-off / touchdown and the length of both runs, in world units. */
 const RUN = 62;
-function planeAt(p: SwapPlan, t: number): Mover | null {
+export function planeAt(p: SwapPlan, t: number): Mover | null {
   const { T, from, to } = p;
   if (t < T.push.from) return null; // on the stand
   if (t < T.out.from) {
@@ -204,31 +234,19 @@ function planeAt(p: SwapPlan, t: number): Mover | null {
   return null;
 }
 
-/** The push-back tug: at the nose, then back to the waiting area. */
+/**
+ * The push-back tug: it hooks up at the nose (small planes have none around, so
+ * it comes by the service road), pushes, unhooks and drives to its parking slot.
+ */
 function tugAt(p: SwapPlan, t: number): { x: number; y: number; ang: number } | null {
-  const { T, from, to } = p;
-  const waiting = (s: Side): P2 => [s.lay.road[1] + 4, 4 - s.lay.YP];
-  if (t < p.swapAt) {
-    const nose = from.lay.XN;
-    if (t < T.push.from) {
-      // Small planes have no tug around: it comes when the stand is clear.
-      const e = gateTier(from.m, from.scene.tier) >= 2 ? 1 : ease((t - 0.8) / 2.4);
-      const [wx, wy] = waiting(from);
-      return { x: mixN(wx, nose - 0.5, Math.min(1, e * 2)), y: mixN(wy, 0, Math.max(0, e * 2 - 1)), ang: Math.PI };
-    }
-    const pl = planeAt(p, Math.min(t, T.push.to))!;
-    const hook: P2 = [pl.nose[0] - Math.cos(pl.ang) * 0.5, pl.nose[1] - Math.sin(pl.ang) * 0.5];
-    if (t < T.unhook.from) return { x: hook[0], y: hook[1], ang: pl.ang + Math.PI };
-    // Away from the nose, then across the empty stand.
-    const [wx, wy] = waiting(from);
-    const way = path([hook, [hook[0] - 1, hook[1] + 2.5], [hook[0] - 5, hook[1] + 3], [from.lay.XN + 2, 1], [wx, wy]]);
-    const s = pose(way, travel(t - T.unhook.from, T.unhook.to - T.unhook.from, way.len, 0.25, 0.25), 1.4);
-    return { x: s.at[0], y: s.at[1], ang: s.dir + Math.PI };
-  }
-  if (gateTier(to.m, to.scene.tier) < 2) return null;
-  const e = ease((t - T.serve.from) / 2);
-  const [wx, wy] = waiting(to);
-  return { x: mixN(wx, to.lay.XN - 0.5, Math.min(1, e * 2)), y: mixN(wy, 0, Math.max(0, e * 2 - 1)), ang: Math.PI };
+  const { T, from } = p;
+  if (t >= p.swapAt) return null; // the one of the new plane is one of the ground vehicles
+  const at = (q: Pose) => ({ x: q.x, y: q.y - from.lay.YP, ang: q.ang });
+  if (t < T.push.from) return p.tugIn ? at(moveAt(p.tugIn, (t - T.push.from + 0.3) * p.tugRate + p.tugIn.time).pose) : { x: from.lay.XN - 0.5, y: 0, ang: Math.PI };
+  const pl = planeAt(p, Math.min(t, T.push.to))!;
+  const hook = hookOf(pl);
+  if (t < T.unhook.from + 0.3 || !p.tugOut) return { ...hook, ang: pl.ang + Math.PI };
+  return at(moveAt(p.tugOut, (t - T.unhook.from - 0.3) * p.tugRate).pose);
 }
 
 /* ---------- Camera ---------- */
@@ -306,6 +324,9 @@ function drawAirport(s: Iso, p: SwapPlan, yp: number, war: boolean, view: { W: n
   rect(-60, -FAR, p.taxi - tw - 1.5, FAR, apron);
   for (let y = -240; y < 200; y += 12) if (seen(p.X1, y, 200)) rect(-60, y, p.taxi - tw - 1.5, y + 0.12, mix(apron, [0, 0, 0], 0.08));
   rect(p.taxi - tw - 1.5, -FAR, p.taxi + tw, FAR, taxiway);
+  // The service road goes on past the stand, to both sides.
+  drawRoad(s, p.from.lay.road, yp - 90, yp);
+  drawRoad(s, p.from.lay.road, yp, yp + 60);
   // Neighbour stands: lead-in lines.
   for (const sg of [-1, 1])
     for (let i = 1; i < 6; i++) {
@@ -413,13 +434,15 @@ export function renderSwap(canvas: HTMLCanvasElement, p: SwapPlan, t: number, wi
     ...cur.scene,
     studyMs: null,
     anim: {
-      kind: "swap",
-      u: old ? 1 - clamp((t - T.clear.from) / (T.clear.to - T.clear.from)) : clamp((t - T.serve.from) / (T.serve.to - T.serve.from)),
+      phase: old ? "clear" : "serve",
+      t: old ? (t - T.clear.from) * p.rates.clear : (t - T.serve.from) * p.rates.serve,
+      tug: !old,
       dock: old ? 1 - phase(T.undock) : phase(T.dock),
       away,
     },
   };
   const drawTug = (s: Iso) => tug && pushTug(s, tug.x, tug.y + yp, tug.ang, gateTier(cur.m, cur.scene.tier) >= 4);
+  const front = !!tug && !!mv && tug.x + tug.y > mv.mid[0] + mv.mid[1];
   hiResRender(canvas, W, H, scale, (base) =>
     withGatePalette(!!cur.scene.war, () =>
       drawGate(base, scene, clock, {
@@ -430,19 +453,15 @@ export function renderSwap(canvas: HTMLCanvasElement, p: SwapPlan, t: number, wi
         last: true,
         zoom: c.k / home.k,
         soft: world > 0 && world < 1,
-        under: (s) => {
-          if (world <= 0) return;
+        under: world <= 0 ? undefined : (s) => {
           s.ctx.globalAlpha = world;
           drawAirport(s, p, yp, !!cur.scene.war, { W, H }, t);
           s.ctx.globalAlpha = 1;
         },
-        behind: (s) => {
-          if (!mv) drawTug(s);
-        },
+        // Behind the plane the tug is sorted between the parked vehicles.
+        extra: tug && !front ? { x: tug.x + Math.cos(tug.ang), y: tug.y + yp + Math.sin(tug.ang), draw: drawTug } : null,
         over: (s) => {
           if (!mv) return;
-          const front = tug && tug.x + tug.y > mv.mid[0] + mv.mid[1];
-          if (!front) drawTug(s);
           drawMover(s, mv, yp, clock);
           if (front) drawTug(s);
         },

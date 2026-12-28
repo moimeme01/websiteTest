@@ -14,7 +14,7 @@ import { useTimer } from "./TimerProvider";
 import type { GatePlane } from "@/lib/social";
 import { useLiveBuild } from "./useLiveBuild";
 import type { BuildClass } from "@/lib/build";
-import { GATE_KIT, WAR_KIT, gateTier } from "@/lib/gate";
+import { PARKED, GATE_KIT, WAR_KIT, gateTier } from "@/lib/gate";
 import { getModel } from "@/lib/iso";
 import { modelFor } from "@/config/plane-models";
 import { fmtDuration } from "@/lib/time";
@@ -66,7 +66,7 @@ export default function DashboardGate({ user, baseMs, classes, weekKey, weekStar
   const base: GateScene = { status, model, tier, seed: weekKey, code: gateCode, war };
   // No plane yet: last week's ground services wait in the waiting area.
   const fleet = !model && prev?.modelId && gateCode && status === "building";
-  const scene: GateScene = fleet ? { ...base, model: prev!.modelId, tier: prev!.tier, anim: { kind: "waiting", u: 1 } } : base;
+  const scene: GateScene = fleet ? { ...base, model: prev!.modelId, tier: prev!.tier, anim: PARKED } : base;
   const [play, setPlay] = useState<GatePlay | null>(null);
   const [caption, setCaption] = useState("");
   /** The running session finished a bigger plane. */

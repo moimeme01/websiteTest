@@ -153,6 +153,11 @@ truck stands in front of the plane but under a tailplane or wing, it is drawn in
 front and only that plane part is put back over it. While
 the week runs, the gate screen and the Departures board show BOARDING.
 
+The vehicles find their own way between the plane and the parking slots along the edge of the stand
+(`lib/ground-traffic.ts`). They drive cab first with a real turning circle, back up for the last metres, and keep clear
+of the plane, the jet bridges and each other. Baggage trains come and go by the service road. The routes are worked out
+once per plane model, just before a film starts.
+
 ### A new week at the gate
 
 On the first visit of a new week, last week's plane departs in full screen. The departure has steps, and each one
@@ -174,7 +179,7 @@ Try it with invented data on the Admin page, under **New week departure**. The t
 
 While a session runs, the gate keeps the plane of your saved hours. Only the hangar (focus mode) and the bar under the
 gate follow the running session. When you save the session and it finished a bigger plane, the dashboard plays a film
-of about 35 seconds (Skip button in the corner): the trucks and jet bridges leave, the camera moves back to show the
+of about 45 seconds (Skip button in the corner): the trucks and jet bridges leave, the camera moves back to show the
 runway, a tug pushes the old plane back and drives away, the plane taxis and takes off, the new one lands and taxis to
 the gate, the camera comes back and the trucks drive to it. If you save the session from another page, the film waits for your next visit to the
 dashboard. The steps and their durations are in `planSwap` in `lib/gate-swap.ts`.
@@ -269,6 +274,7 @@ lib/iso.ts           the isometric pixel-art renderer: island, thumbnails, text
 lib/plane.ts         the plane models: round fuselage, wings, engines, tail, gear,
                      real door / cargo positions (planeDoors) and shape test (planeHit)
 lib/gate.ts          the gate scene, for one plane or two (terminal, bridges, vehicles)
+lib/ground-traffic.ts  the routes of the ground vehicles around a plane
 lib/gate-swap.ts     the film when a bigger plane takes the gate
 lib/departure.ts     the departure that opens a new week
 lib/recap.ts         the numbers of a finished week (recap-demo.ts: invented ones for the Admin page)

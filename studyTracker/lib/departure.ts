@@ -8,7 +8,7 @@
  * On the ground it is the first half of the plane-change film (lib/gate-swap.ts).
  * Then the plane flies above the clouds, and the camera turns to the new gate.
  */
-import { renderGate, GATE_RATIO, withGatePalette, type GateScene } from "./gate";
+import { renderGate, trafficSeconds, GATE_RATIO, withGatePalette, type GateScene } from "./gate";
 import { drawMover, mover, planSwap, renderSwap } from "./gate-swap";
 import { hash, hiResRender, Iso, mix, rgb, type RGB } from "./iso";
 
@@ -19,7 +19,6 @@ export const NEW_GATE = 6;
 /** Seconds: clouds closing or opening, camera turning to the new gate, trucks parking there. */
 const CLOUDS = 0.9;
 const TURN = 0.9;
-const PARK = 3.2;
 const ROT = 0.55;
 
 export type DeparturePlan = ReturnType<typeof planDeparture>;
@@ -27,13 +26,16 @@ export type DeparturePlan = ReturnType<typeof planDeparture>;
 export function planDeparture(from: GateScene, to: GateScene) {
   const film = planSwap(from, from, true);
   const { T, swapAt } = film;
+  const parking = to.model ? trafficSeconds(to, "park") : 0;
+  const parkRate = Math.max(1, parking / 10);
   return {
     film,
     to,
     /** Film time at which each step starts and ends (it starts where the one before ends). */
     ends: [0, T.unhook.to, T.out.to, T.line.to, swapAt + CLOUDS * 2],
     /** The new gate has its own clock. */
-    parked: TURN + PARK,
+    parked: TURN + parking / parkRate,
+    parkRate,
   };
 }
 
@@ -65,7 +67,7 @@ function clouds(canvas: HTMLCanvasElement, u: number) {
 export function renderDeparture(canvas: HTMLCanvasElement, p: DeparturePlan, step: number, t: number, clock: number, width: number, scale: number, ratio = GATE_RATIO) {
   if (step === NEW_GATE) {
     const turned = Math.min(1, t / TURN);
-    renderGate(canvas, { ...p.to, anim: { kind: "waiting", u: Math.min(1, t / PARK), rot: -ROT * (1 - ease(turned)) } }, clock, width, scale, ratio);
+    renderGate(canvas, { ...p.to, anim: { phase: "park", t: (t - TURN * 0.5) * p.parkRate, rot: -ROT * (1 - ease(turned)) } }, clock, width, scale, ratio);
     clouds(canvas, 1 - t / CLOUDS);
     return;
   }
