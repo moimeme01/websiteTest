@@ -1,4 +1,4 @@
-import { currentSession, discardCurrent, durationMs, pauseTimer, pingTimer, resumeTimer, startTimer, stopTimer } from "@/lib/data";
+import { currentSession, discardCurrent, durationMs, jobOf, pauseTimer, pingTimer, resumeTimer, setJob, startTimer, stopTimer } from "@/lib/data";
 import { fail, ok, withUser } from "@/lib/api";
 import { AWAY_ASK_MS } from "@/config/accounts";
 
@@ -15,6 +15,7 @@ function state(uid: number) {
     start_at: s.start_at,
     end_at: s.end_at,
     elapsed_ms: durationMs(s),
+    job: jobOf(s),
     /** Set when the timer ran with no page open: the app asks if that time counts. */
     away_ms: away > AWAY_ASK_MS ? away : 0,
   };
@@ -27,13 +28,15 @@ export async function GET(req: Request) {
 /**
  * `ago_ms`: how long ago the button was pressed. The page sends it for actions
  * made without connection, so the session gets the right times afterwards.
+ * `job`: the course and activity, with "start" (optional) and "job" (to change them).
  */
 export async function POST(req: Request) {
   return withUser(req, async ({ id: uid }) => {
-    const { action, ago_ms } = await req.json();
+    const { action, ago_ms, job } = await req.json();
     const ago = Math.min(30 * 24 * 3_600_000, Math.max(0, Number(ago_ms) || 0));
     const at = Date.now() - ago;
-    if (action === "start") startTimer(uid, at);
+    if (action === "start") startTimer(uid, at, job);
+    else if (action === "job") setJob(uid, job);
     else if (action === "pause") pauseTimer(uid, at);
     else if (action === "resume") resumeTimer(uid, at);
     else if (action === "stop") stopTimer(uid, at);

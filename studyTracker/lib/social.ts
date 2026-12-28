@@ -6,7 +6,7 @@
  */
 import { db, nowIso } from "./db";
 import { HttpError, userById, userByName, type User } from "./auth";
-import { currentSession, durationMs, getSettings, planeClasses } from "./data";
+import { currentSession, durationMs, getSettings, jobOf, planeClasses } from "./data";
 import { getYear, type AirportWeek, type AirportYear } from "./airport";
 import { toIsoModel } from "./model";
 import { demoReply, refreshDemo } from "./demo";
@@ -31,7 +31,7 @@ export type GatePlane = {
   hoursMs: number;
 };
 
-export type Status = { kind: "studying" | "break" | "online" | "away"; course: string | null; /** Time on their timer right now. */ ms: number | null; seen: string | null };
+export type Status = { kind: "studying" | "break" | "online" | "away"; course: string | null; /** Colour of the course. */ color: string | null; activity: string | null; /** Time on their timer right now. */ ms: number | null; seen: string | null };
 
 export type Person = { username: string; name: string; demo: boolean };
 
@@ -54,11 +54,11 @@ export function statusOf(u: User): Status {
   const s = getSettings(u.id);
   const cur = currentSession(u.id);
   if (cur && !cur.end_at && s.shareStudying) {
-    const course = s.shareCourse && cur.course_id ? (db().prepare("SELECT name FROM courses WHERE id = ?").get(cur.course_id) as { name: string } | undefined)?.name ?? null : null;
-    return { kind: cur.paused_at ? "break" : "studying", course, ms: durationMs(cur), seen: u.last_seen_at };
+    const job = s.shareCourse ? jobOf(cur) : null;
+    return { kind: cur.paused_at ? "break" : "studying", course: job?.course?.name ?? null, color: job?.course?.color ?? null, activity: job?.activity?.name ?? null, ms: durationMs(cur), seen: u.last_seen_at };
   }
   const online = !!u.last_seen_at && Date.now() - Date.parse(u.last_seen_at) < ONLINE_MS;
-  return { kind: online ? "online" : "away", course: null, ms: null, seen: u.last_seen_at };
+  return { kind: online ? "online" : "away", course: null, color: null, activity: null, ms: null, seen: u.last_seen_at };
 }
 
 function gatePlane(uid: number, year: AirportYear): GatePlane {

@@ -21,17 +21,18 @@ export function LiveTimer({ status }: { status: Status }) {
 }
 
 /**
- * What a friend is doing. While they study: their timer. Otherwise `today`
- * (on the map) shows the hours they studied today.
+ * What a friend is doing. While they study: their timer, and the course and
+ * activity if they share them. Otherwise `today` (on the map) shows the hours
+ * they studied today. `short`: without the activity. `timerOnly`: at the gate,
+ * where the sign on the roof says the rest.
  */
-export default function StatusTag({ status: s, today, short }: { status: Status; today?: number; short?: boolean }) {
+export default function StatusTag({ status: s, today, short, timerOnly }: { status: Status; today?: number; short?: boolean; timerOnly?: boolean }) {
   const active = s.kind === "studying" || s.kind === "break";
-  return (
+  const tag = (
     <span className={`st ${s.kind}`}>
       {active ? (
         <>
-          {s.kind === "studying" ? "Studying" : "On a break"}
-          {!short && s.course ? ` ${s.kind === "break" ? "from " : ""}${s.course}` : ""} · <LiveTimer status={s} />
+          {s.kind === "studying" ? "Studying" : "On a break"} · <LiveTimer status={s} />
         </>
       ) : today !== undefined ? (
         `Today ${fmtDuration(today, { zero: "0h" })}`
@@ -42,6 +43,27 @@ export default function StatusTag({ status: s, today, short }: { status: Status;
       ) : (
         "Away"
       )}
+    </span>
+  );
+  const activity = short && s.course ? null : s.activity;
+  if (!active || timerOnly || !(s.course || activity)) return tag;
+  return (
+    <span className={`st-wrap${short ? " short" : ""}`}>
+      {tag}
+      <span className="st-job">
+        {s.course && (
+          <>
+            <span className="swatch" style={{ background: s.color ?? "#c4c4bd" }} />
+            <b>{s.course}</b>
+          </>
+        )}
+        {activity && (
+          <span className="muted">
+            {s.course ? "· " : ""}
+            {activity}
+          </span>
+        )}
+      </span>
     </span>
   );
 }

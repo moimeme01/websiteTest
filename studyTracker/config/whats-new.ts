@@ -8,11 +8,28 @@
 export type NewsSlide = {
   title: string;
   text: string;
-  art?: { kind: "planes"; models: string[]; war?: boolean } | { kind: "icon"; icon: "transition" | "arrive" | "war" | "hangar" | "stairs" };
+  art?: { kind: "planes"; models: string[]; war?: boolean } | { kind: "icon"; icon: "transition" | "arrive" | "war" | "hangar" | "stairs" | "pass" | "panel" };
   link?: { label: string; href?: string; event?: string };
 };
 
 export const WHATS_NEW: { version: string; title: string; slides: NewsSlide[] }[] = [
+  {
+    version: "3.8.0",
+    title: "Version 3.8: say what you are studying",
+    slides: [
+      {
+        title: "A boarding pass for your session",
+        text: "The ticket at the end of Start session opens a boarding pass. Choose a course and an activity, or add new ones, then board. The summary at the end is already filled in. In a hurry? Start session still starts at once.",
+        art: { kind: "icon", icon: "pass" },
+      },
+      {
+        title: "On the roof of the terminal",
+        text: "In focus mode, a panel comes out of the terminal roof with your course and activity. Click it to change them. Your friends see them too, when they visit you and on the Friends page. You can switch that off in the settings.",
+        art: { kind: "icon", icon: "panel" },
+        link: { label: "Open the settings", href: "/settings" },
+      },
+    ],
+  },
   {
     version: "3.6.0",
     title: "Version 3.6: the ground crew learned to drive",

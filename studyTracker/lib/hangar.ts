@@ -7,6 +7,7 @@
  * terminal with passengers behind the glass, ground vehicles, and a runway
  * where planes take off now and then.
  */
+import { drawRoofPanel, type PanelPlace, type RoofPanel } from "./roof-panel";
 import { PLANE_MODELS } from "@/config/plane-models";
 import { liveryFor } from "@/config/airlines";
 import type { WarTag } from "./war";
@@ -49,6 +50,8 @@ export type HangarScene = {
   seed: string;
   /** Blocus week: military paint and hangar. */
   war?: WarTag | null;
+  /** Course and activity, on the sign on the terminal roof. */
+  panel?: RoofPanel | null;
 };
 
 const SX = 64;
@@ -58,6 +61,16 @@ const PAD = 12;
 const TOP = 150;
 export const HANGAR_W = Math.ceil((SX + SY) * HANGAR_K) + PAD * 2;
 export const HANGAR_H = Math.ceil(((SX + SY) / 2) * HANGAR_K) + TOP + 24;
+
+/** The sign on the roof of the terminal. */
+const PANEL: PanelPlace = { axis: "x", from: 40.1, width: 17.6, front: 7.2, roof: 7.25, height: 5.2 };
+/** Its box on the picture, as fractions of the picture: the button over it (HangarCanvas). */
+export const PANEL_BOX = (() => {
+  const u = (x: number) => ((x - PANEL.front + SY) * HANGAR_K + PAD) / HANGAR_W;
+  const v = (x: number, z: number) => (TOP + ((x + PANEL.front) / 2 - z) * HANGAR_K) / HANGAR_H;
+  const top = v(PANEL.from, PANEL.roof + PANEL.height + 1.1);
+  return { left: u(PANEL.from), top, width: u(PANEL.from + PANEL.width) - u(PANEL.from), height: v(PANEL.from + PANEL.width, PANEL.roof) - top };
+})();
 
 // Hangar box.
 const HX0 = 3, HX1 = 33, HY0 = 3, HY1 = 31, HH = 13;
@@ -125,6 +138,7 @@ function drawHangar(canvas: HTMLCanvasElement, scene: HangarScene, t: number) {
     const [u, v] = s.p((TX0 + TX1) / 2, TY1, 6.4);
     drawText(ctx, "TERMINAL 1 · DEPARTURES", u, v, [40, 52, 74], 1, 0.5);
   }
+  if (scene.panel) drawRoofPanel(s, PANEL, scene.panel, t);
   // Control tower.
   s.prism([[60, 3], [62, 3], [62, 5], [60, 5]], 7.2, 22, [226, 226, 220], [198, 198, 192], [168, 168, 162]);
   s.box(59, 2, 63, 6, 22, 25, C.glass, C.glassL, C.glassR);

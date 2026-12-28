@@ -90,5 +90,13 @@
   "3.6/prop-before.mp4": [800, 520],
   "3.6/prop-now.mp4": [800, 520],
   "3.7/gallery-before.webp": [1280, 800],
-  "3.7/gallery-now.webp": [1280, 800]
+  "3.7/gallery-now.webp": [1280, 800],
+  "3.8/friends-before.webp": [1280, 800],
+  "3.8/friends-now.webp": [1280, 800],
+  "3.8/panel-before.webp": [1280, 800],
+  "3.8/panel-now.webp": [1280, 800],
+  "3.8/pass-before.webp": [1280, 800],
+  "3.8/pass-now.webp": [1280, 800],
+  "3.8/visit-before.webp": [1280, 800],
+  "3.8/visit-now.webp": [1280, 800]
 }

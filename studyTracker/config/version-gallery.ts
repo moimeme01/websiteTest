@@ -53,6 +53,33 @@ const one = (name: string) => [{ name }];
 
 export const VERSIONS: Version[] = [
   {
+    version: "3.8",
+    previous: "3.7",
+    title: "Say what you are studying",
+    features: [
+      {
+        title: "The boarding pass",
+        text: "You could only say what you had studied at the end of a session. Now the ticket next to Start session opens a boarding pass with your courses and activities, and the summary is filled in for you. It is optional.",
+        examples: one("pass"),
+        href: { label: "Open the dashboard", to: "/" },
+      },
+      {
+        title: "The panel on the terminal roof",
+        text: "In focus mode, a panel comes out of the roof with the course and the activity. Click it to change them. Without a course, the terminal looks as before.",
+        examples: one("panel"),
+      },
+      {
+        title: "Friends see what you study",
+        text: "The course was in small print next to the timer. Now the course and the activity are on the roof above the gate, and on the Friends page. Settings, Account can hide them.",
+        examples: [
+          { name: "visit", label: "Visit" },
+          { name: "friends", label: "Map" },
+        ],
+        href: { label: "Open the friends", to: "/world" },
+      },
+    ],
+  },
+  {
     version: "3.7",
     previous: "3.6",
     title: "Every version, before and now",

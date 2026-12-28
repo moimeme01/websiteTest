@@ -31,6 +31,7 @@ import { branchStyle, type WarTag } from "./war";
 const hexRgb = (h: string): RGB => [parseInt(h.slice(1, 3), 16), parseInt(h.slice(3, 5), 16), parseInt(h.slice(5, 7), 16)];
 import { discsOf, moveAt, planTraffic, slots, touch, type Env, type Phase, type Pose, type Traffic, type Unit } from "./ground-traffic";
 import { drawStudyCar } from "./studying";
+import { drawRoofPanel, type RoofPanel } from "./roof-panel";
 import type { PlaneModel } from "@/config/plane-models";
 import {
   C,
@@ -80,6 +81,8 @@ export type GateScene = {
   paint?: WarTag | null;
   /** Its owner is studying: a follow-me car shows this timer (ms) next to the plane. */
   studyMs?: number | null;
+  /** What its owner is studying: a sign on the terminal roof (two gates only). */
+  panel?: RoofPanel | null;
   /** New-week transition and arrival animations (see components/Gate.tsx). */
   anim?: GateAnim | null;
 };
@@ -932,7 +935,8 @@ export function renderGates(canvas: HTMLCanvasElement, scenes: [GateScene, GateS
   // One arc for the whole facade: it falls back 4.6 units at both ends.
   const mid = total / 2;
   const arcR = (mid * mid + 4.6 * 4.6) / (2 * 4.6);
-  const top = 7.4 + (scenes.some((sc) => sc.war) ? 2.6 : 0);
+  // Room above the roof for the flags of a blocus, or for the taller course signs.
+  const top = 7.4 + (scenes.some((sc) => sc.panel) ? 4.4 : scenes.some((sc) => sc.war) ? 2.6 : 0);
   const us = [-total, x1];
   const vs = [-top, (x1 + total) / 2 + 1.4];
   // A tail at the back must fit too.
@@ -1139,6 +1143,12 @@ export function drawGate(canvas: HTMLCanvasElement, scene: GateScene, t: number,
   s.prism(foot(0.35), TERM_TOP, TERM_TOP + 0.25, [214, 210, 200], [196, 190, 176], [170, 162, 146]);
   s.flat(foot(-1.2).slice(0, -2).concat([[1, y1 - 1], [1, y0 + 1]]), TERM_TOP + 0.27, C.termL);
   for (const [yy, w] of [[YP - 6, 2], [YP + 4, 1.6], [YP + 11, 2.2]] as P2[]) if (yy > y0 + 1 && yy + w < y1 - 1) s.cube(1.5, yy, 3.4, yy + w, TERM_TOP + 0.25, TERM_TOP + 1.1, [176, 180, 186]);
+  if (scene.panel && view) {
+    const width = 13;
+    // Above the gate, but clear of the ends of the building, where the roof is narrow.
+    const from = Math.min(YP + 8, y1 - (view.last ? 6 : 1));
+    drawRoofPanel(s, { axis: "y", from, width, front: Math.min(fx(from), fx(from - width)) - 0.9, roof: TERM_TOP + 0.27, height: 3.7 }, scene.panel, t);
+  }
   // Ground-floor doors: baggage hall openings and the walk-out doors.
   for (let y = y0 + 2; y < y1 - 2; y += 5.5) {
     const yy = y + 1.2;

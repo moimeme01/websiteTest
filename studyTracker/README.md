@@ -86,8 +86,9 @@ npm run reset-password -- your-username
 **Friends** in the menu opens the world map. Add someone by username; once they accept, their island appears. Click
 it and your plane of the week taxis, takes off, lands there and parks at the next gate. Messages show above both planes
 and whoever has a session running gets a yellow follow-me car next to their plane, with the live timer on its board. On the map, each island shows the running timer, or the hours of today. The friend sees your plane next to theirs on their
-dashboard. Friends see your airport, planes and hours, never your notes. The car and the course name can be hidden in
-**Settings → Account**.
+dashboard. Friends see your airport, planes and hours, never your notes. While you study, they also see the course and the activity you
+chose: on the roof panel above your gate, on the map and in the friends list. The car, and the course with the activity,
+can be hidden in **Settings → Account**.
 
 **Two friends who visit each other at the same time** meet at one gate. The first to take off is the visitor. The other one
 stays home as the host: "Visit" becomes "Meet" for a friend who is at your gate or on the way, and if both press the button at the same
@@ -238,6 +239,8 @@ After an update, the app shows once what the new version brings. Once closed, it
 ## Focus mode: the hangar
 
 - Pressing **Start session** flies you into the construction site (zoom + clouds). **Stop & save** flies you back to the dashboard, then asks for the course and notes. Esc or the Dashboard button goes back without stopping the timer.
+- The ticket at the end of **Start session** opens a boarding pass, where you can choose a course and an activity first, or add new ones. **Board** starts the session. It is optional: the summary at the end is filled in with what you chose, and stays as usual when you chose nothing.
+- The course and activity come out of the terminal roof on a panel. Click the panel to change them while you study. Without a course, point at the roof to add one.
 - While you study, the hangar assembles the **next** plane class. The hours to that class are cut into pieces of about one hour (0 → 5h to the Turboprop = 5 pieces, 5 → 15h to the Regional jet = 10 pieces). Each piece adds parts: landing gear, nose, centre and rear fuselage, wings, tail, engines, cockpit and windows, then paint.
 - The crane lowers the next piece as you get through the hour. The build sheet on the right lists every step and the time to the next piece.
 - The plane you already earned this week waits outside at the terminal stand. Passengers walk behind the glass, ground vehicles drive around and a plane takes off now and then.
@@ -291,6 +294,8 @@ lib/island-draw.ts   draws the land and its sights (volcano, villages, boats, tr
 lib/studying.ts      the follow-me car of whoever is studying
 lib/flight.ts        the path and speed of the flight between two islands
 lib/hangar.ts        the animated hangar scene of focus mode
+lib/roof-panel.ts    the panel with the course and activity on the terminal roof
+lib/job.ts           the course and activity of a running session
 lib/build.ts         turns this week's hours into build pieces
 public/versions/     the before and now examples of the Admin page (config/version-gallery.ts)
 scripts/             demo data for previews, password reset

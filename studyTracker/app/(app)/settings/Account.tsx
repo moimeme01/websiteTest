@@ -47,7 +47,7 @@ export default function Account({ account, settings }: { account: AccountInfo; s
         </label>
         <label className="check">
           <input type="checkbox" checked={course} disabled={!studying} onChange={(e) => { setCourse(e.target.checked); put({ shareCourse: e.target.checked }); }} />
-          Show which course I am studying
+          Show which course and activity I am studying
         </label>
         {share.status}
       </section>

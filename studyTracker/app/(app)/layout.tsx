@@ -22,7 +22,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   const steps = planeClasses(settings).map((c) => ({ name: c.name, minHours: c.minHours }));
 
   return (
-    <TimerProvider user={user.username}>
+    <TimerProvider user={user.username} options={{ courses, activities }}>
       <SocialProvider>
         <div className="shell">
           <Sidebar name={user.name} admin={user.role === "admin"} />
