@@ -334,3 +334,20 @@
 @media (prefers-reduced-motion: reduce) {
   .bar > span, .daylog .bar-v span, .added, .today-dial .reached .arc, .ring.reached, .cal .c, .swap, .arrival.new, .heat i { transition: none; animation: none; }
 }
+
+/* First-visit tour (components/Tour.tsx) */
+.tour { position: fixed; inset: 0; z-index: 52; }
+.tour-light { position: absolute; left: 0; top: 0; border-radius: 10px; outline: 3px solid var(--accent); box-shadow: 0 0 0 200vmax rgba(29, 29, 27, .6); }
+.tour-light.none { width: 0; height: 0; outline: 0; }
+.tour-card { position: absolute; left: 0; top: 0; width: min(330px, calc(100vw - 24px)); max-height: calc(100vh - 24px); overflow: auto; background: #fff; border: 2px solid var(--ink); border-radius: 8px; box-shadow: 5px 5px 0 var(--ink); padding: 18px 20px 16px; }
+.tour-card:focus { outline: none; }
+.tour-card h2 { margin: 0 0 6px; font-size: 18px; }
+.tour-card p { margin: 0; font-size: 14px; line-height: 1.5; color: var(--ink-2); }
+.tour-plane { margin: -18px -20px 14px; padding: 12px 20px; background: #cfe6f3; border-bottom: 2px solid var(--ink); display: flex; justify-content: center; }
+.tour-plane .thumb { width: 200px; max-width: 100%; }
+.tour-foot { display: flex; align-items: center; gap: 10px; margin-top: 14px; }
+.tour-foot .link { min-height: 36px; padding: 0 6px; font-size: 13px; }
+@media (min-width: 801px) {
+  .tour-menu .sidebar { flex-basis: 196px; width: 196px; }
+  .tour-menu .sidebar .txt { opacity: 1; }
+}

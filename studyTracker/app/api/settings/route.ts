@@ -4,7 +4,7 @@ import { ok, withUser } from "@/lib/api";
 import { dayKey } from "@/lib/time";
 import { keepPastPeriods } from "@/lib/war";
 
-const KEYS: (keyof Settings)[] = ["name", "dailyGoalMin", "weeklyGoalH", "schoolYears", "planeThresholds", "blocus", "blocusPast", "seenVersion", "recapWeek", "shareStudying", "shareCourse"];
+const KEYS: (keyof Settings)[] = ["name", "dailyGoalMin", "weeklyGoalH", "schoolYears", "planeThresholds", "blocus", "blocusPast", "seenVersion", "tourSeen", "recapWeek", "shareStudying", "shareCourse"];
 
 export async function GET(req: Request) {
   return withUser(req, ({ id: uid }) => ok(getSettings(uid)));

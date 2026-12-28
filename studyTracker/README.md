@@ -238,6 +238,13 @@ other: the hours of today, the new session, the week, the course, the streak and
 graphs once, when they come on the screen. The timings are in `components/Motion.tsx` and at the end of `app/v3.css`.
 With "reduce motion" switched on in your system, everything shows at once.
 
+## The tour of the first visit
+
+A new account opens on a short tour of the app: six stops on the dashboard, with Back, Next and Skip (or Esc). It
+comes once per account: closing it is saved with the account's settings (`tourSeen`), so it does not come back on another
+device. Accounts that already have sessions never get it by themselves. **Settings → Profile → Show the tour** plays it again.
+The texts and the stops are in `config/tour.ts`.
+
 ## What's new
 
 After an update, the app shows once what the new version brings. Once closed, it does not come back until the next version. The panel has one tab

@@ -1,5 +1,6 @@
 "use client";
 import { useEffect, useState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { BASE_PATH } from "@/config/base-path";
 import type { SchoolYear, Settings } from "@/lib/data";
@@ -111,6 +112,15 @@ function Profile({ settings }: { settings: Settings }) {
           Save profile
         </button>
         {status}
+      </div>
+      <div className="field">
+        Tour of the app
+        <span className="hint">The short tour new accounts see on their first visit.</span>
+        <div>
+          <Link className="btn ghost sm" href="/?tour=1">
+            Show the tour
+          </Link>
+        </div>
       </div>
     </section>
   );

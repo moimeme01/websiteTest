@@ -111,7 +111,7 @@ export default function DashboardGate({ user, baseMs, classes, weekKey, weekStar
   }, [due, user, weekKey]);
   useEffect(() => {
     if (leaving !== "due" || !idle || play) return;
-    const id = setInterval(() => !document.querySelector(".overlay") && setLeaving("open"), 500);
+    const id = setInterval(() => !document.querySelector(".overlay, .tour") && setLeaving("open"), 500);
     return () => clearInterval(id);
   }, [leaving, idle, play]);
   const closeDeparture = useCallback(() => {
