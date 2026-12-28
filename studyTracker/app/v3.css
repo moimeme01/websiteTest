@@ -139,7 +139,6 @@
 .departure-share span { min-width: 3px; }
 .departure-courses { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 3px; font-size: 13px; }
 .departure-courses li { display: flex; align-items: center; gap: 7px; min-width: 0; }
-.departure-courses .swatch { border: 0; border-radius: 0; width: 10px; height: 10px; }
 .departure-courses .num { white-space: nowrap; }
 .departure-courses .grow { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 @keyframes departure-in { from { opacity: 0; } }
@@ -156,3 +155,27 @@
   .departure .gate-caption { top: auto; bottom: 8px; }
 }
 @media (prefers-reduced-motion: reduce) { .departure, .departure-stat { animation: none; } }
+
+/* ---- Admin: the version gallery ---- */
+.versions { display: flex; flex-direction: column; gap: 18px; }
+.version-picks { display: flex; flex-wrap: wrap; gap: 6px; }
+.version-picks button { min-width: 52px; min-height: 40px; padding: 0 12px; border: 2px solid var(--line); border-radius: 6px; background: #fff; font: 600 15px var(--mono); cursor: pointer; }
+.version-picks button:hover { border-color: var(--ink); }
+.version-picks button[aria-pressed="true"] { background: var(--ink); border-color: var(--ink); color: #fff; }
+.version-head h2 { margin: 0; font-size: 24px; }
+.feature { display: flex; flex-direction: column; gap: 14px; }
+.feature h3 { margin: 0; font: 600 18px var(--mono); }
+.feature p { margin: 4px 0 0; max-width: 72ch; line-height: 1.5; }
+.compare { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; align-items: start; }
+.compare figure { margin: 0; display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.compare figcaption { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--muted); }
+.shot { display: block; width: 100%; padding: 0; border: 2px solid var(--line); border-radius: 6px; overflow: hidden; background: #eef2f5; cursor: zoom-in; }
+.shot:hover { border-color: var(--ink); }
+.shot img, .shot video, .zoomed img, .zoomed video { display: block; width: 100%; height: auto; }
+.shot.none { display: flex; align-items: center; justify-content: center; min-height: 160px; padding: 20px; border-style: dashed; background: transparent; color: var(--muted); text-align: center; line-height: 1.5; cursor: default; }
+.shot.none:hover { border-color: var(--line); }
+.zoomed { width: fit-content; max-width: min(1280px, 100%); padding: 14px; gap: 10px; }
+.zoomed video, .zoomed img { width: auto; max-width: 100%; max-height: calc(100vh - 130px); margin: 0 auto; }
+.live-dialog { max-width: 940px; }
+.live-dialog .gate-hero { position: relative; }
+@media (max-width: 760px) { .compare { grid-template-columns: minmax(0, 1fr); } .zoomed { padding: 8px; } }

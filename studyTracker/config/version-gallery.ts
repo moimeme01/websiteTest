@@ -1,0 +1,454 @@
+/**
+ * VERSION GALLERY: every new feature, before and now
+ * --------------------------------------------------
+ * Shown on the Admin page, in the Versions tab. The examples are recordings
+ * of the real old versions, all with the same invented data. The files are in
+ * public/versions/<version>/, and their sizes in config/version-media.json.
+ *
+ * To add a version: put its files there, add their sizes, then add an entry at
+ * the top of VERSIONS. "menu" means menu-before and menu-now; a feature that
+ * did not exist before says so in `missing` and only needs menu-now.
+ */
+import sizes from "./version-media.json";
+
+/** An example that runs on the current code, with junk data (see lib/recap-demo.ts). */
+export type LiveKind = "departure" | "arrive" | "swap";
+
+export type VersionFeature = {
+  title: string;
+  /** What changed. */
+  text: string;
+  /** Names of the examples. The first one is shown; the others have a button. */
+  examples: { name: string; label?: string; /** Another "before" than <name>-before. */ before?: string }[];
+  /** There is no "before": say what the app did instead. */
+  missing?: string;
+  live?: LiveKind;
+  /** Where to find it in the app. */
+  href?: { label: string; to: string };
+};
+
+export type Version = {
+  version: string;
+  /** The version shown as "before". */
+  previous?: string;
+  title: string;
+  features: VersionFeature[];
+  /** Small changes without an example. */
+  also?: string[];
+};
+
+export type Media = { src: string; width: number; height: number; video: boolean };
+
+/** The recording of an example, or null when the file is not in version-media.json. */
+export function mediaOf(version: string, name: string, side: "before" | "now"): Media | null {
+  for (const ext of ["mp4", "webp"]) {
+    const src = `${version}/${name}-${side}.${ext}`;
+    const size = (sizes as Record<string, number[]>)[src];
+    if (size) return { src: `/versions/${src}`, width: size[0], height: size[1], video: ext === "mp4" };
+  }
+  return null;
+}
+
+const one = (name: string) => [{ name }];
+
+export const VERSIONS: Version[] = [
+  {
+    version: "3.7",
+    previous: "3.6",
+    title: "Every version, before and now",
+    features: [
+      {
+        title: "Examples of every version",
+        text: "The Admin page had one example, the Monday departure. Now it shows every new feature of every version next to how it was before.",
+        examples: one("gallery"),
+      },
+    ],
+    also: ["The colour squares of the courses have their small size again. They had been too big since 2.5."],
+  },
+  {
+    version: "3.6",
+    previous: "3.5",
+    title: "The ground crew learned to drive",
+    features: [
+      {
+        title: "Real routes for the trucks and the stairs",
+        text: "The vehicles went straight to their place, through the plane if it was in the way. Now they follow the service road, steer around the wings, reverse to the doors and wait for each other.",
+        examples: [
+          { name: "narrow", label: "Airliner" },
+          { name: "jumbo", label: "Jumbo" },
+          { name: "prop", label: "Turboprop" },
+        ],
+        live: "arrive",
+        href: { label: "Open the dashboard", to: "/" },
+      },
+    ],
+    also: ["The push-back tug, the plane-change film and the Monday departure use the same routes."],
+  },
+  {
+    version: "3.5",
+    previous: "3.4",
+    title: "A real departure every Monday",
+    features: [
+      {
+        title: "Monday departure with your recap",
+        text: "The plane used to slide away while the camera turned to the next gate. Now you fly the departure yourself: push-back, taxi, line-up, take-off and cruise, and each step shows a stat of your week.",
+        examples: one("monday"),
+        live: "departure",
+        href: { label: "Open the dashboard", to: "/" },
+      },
+    ],
+    also: ["You can replay last week's departure with the button under the gate."],
+  },
+  {
+    version: "3.4",
+    previous: "3.3",
+    title: "Your own island",
+    features: [
+      {
+        title: "14 island shapes",
+        text: "Every airport was the same rectangle. Now each account has its own island, with beaches, lagoons, forests, harbours or a volcano.",
+        examples: one("airport"),
+        href: { label: "Open your airport", to: "/airport" },
+      },
+      {
+        title: "The island grows with your terminals",
+        text: "When terminal 2 opens, the land gets bigger, the runway gets longer and a second runway is built.",
+        examples: one("grow"),
+        href: { label: "Open your airport", to: "/airport" },
+      },
+      {
+        title: "A world map with real islands",
+        text: "Your friends' islands have their own shapes too.",
+        examples: one("map"),
+        href: { label: "Open the world map", to: "/world" },
+      },
+      {
+        title: "A follow-me car instead of the flag",
+        text: "When a friend is studying, a yellow car stands next to their plane with the running timer on its roof.",
+        examples: one("car"),
+        href: { label: "Open the world map", to: "/world" },
+      },
+    ],
+    also: ["The app moved to /studyTracker on the website."],
+  },
+  {
+    version: "3.3",
+    previous: "3.2",
+    title: "See your friends' timers",
+    features: [
+      {
+        title: "Timers on the world map",
+        text: "The map only gave the minutes of a session. Now the timer of a friend runs second by second, and the others show their hours of today.",
+        examples: one("map"),
+        href: { label: "Open the world map", to: "/world" },
+      },
+      {
+        title: "A small flag instead of the big banner",
+        text: "The red banner hid the plane. It became a small flag, and the course and the timer moved to the name plate.",
+        examples: one("flag"),
+      },
+      {
+        title: "Is this username free?",
+        text: "The sign-up form tells you while you type, and suggests another name.",
+        examples: one("name"),
+      },
+    ],
+  },
+  {
+    version: "3.2",
+    previous: "3.1",
+    title: "Meet at one gate",
+    features: [
+      {
+        title: "Two friends who visit each other",
+        text: "When two friends took off to each other, each one stood at the other's gate. Now the first to take off is the visitor and the other stays home, so both see the same gate and share one chat. The picture shows both screens.",
+        examples: one("meet"),
+        href: { label: "Open the world map", to: "/world" },
+      },
+    ],
+    also: ["The dashboard tells you when a friend is on the way to your gate."],
+  },
+  {
+    version: "3.1",
+    previous: "3.0",
+    title: "A real departure for every plane",
+    features: [
+      {
+        title: "The film of a bigger plane",
+        text: "The new plane used to replace the old one at once. Now the old one is pushed back and takes off, and the new one lands and parks.",
+        examples: one("change"),
+        live: "swap",
+        href: { label: "Open the dashboard", to: "/" },
+      },
+    ],
+  },
+  {
+    version: "3.0",
+    previous: "2.7",
+    title: "Your friends have airports too",
+    features: [
+      {
+        title: "Fly to your friends",
+        text: "A world map with an island for each friend. Your plane of the week taxis, takes off and parks at the gate next to theirs.",
+        examples: one("visit"),
+        missing: "There was only your own airport. No friends, no world map.",
+        href: { label: "Open the world map", to: "/world" },
+      },
+      {
+        title: "Chat from plane to plane",
+        text: "Once you are parked, messages appear above both planes.",
+        examples: one("chat"),
+        missing: "There was no chat.",
+        href: { label: "Open the world map", to: "/world" },
+      },
+      {
+        title: "Accounts",
+        text: "Everyone logs in to their own sessions, courses and airport.",
+        examples: one("login"),
+        missing: "There were no accounts: whoever opened the app saw the same airport.",
+      },
+      {
+        title: "Your session is safe",
+        text: "The timer goes on when the connection drops or when you are logged out, and the app tells you.",
+        examples: [
+          { name: "offline", label: "No connection" },
+          { name: "safe", label: "Logged out" },
+        ],
+        missing: "The app said nothing when it lost the connection.",
+      },
+      {
+        title: "The admin page",
+        text: "Accounts, running sessions, who can sign up, an announcement and a backup.",
+        examples: one("admin"),
+        missing: "There was no admin page.",
+      },
+    ],
+    also: ["Fourteen example friends to try it with."],
+  },
+  {
+    version: "2.7",
+    previous: "2.6",
+    title: "Calendars you can read",
+    features: [
+      {
+        title: "The Analytics calendars",
+        text: "Bigger, with months, weekdays and a legend. Light squares are days up to your average, dark squares are days above it.",
+        examples: one("calendars"),
+        href: { label: "Open Analytics", to: "/analytics" },
+      },
+    ],
+  },
+  {
+    version: "2.6",
+    previous: "2.5",
+    title: "Your blocus leaves its mark",
+    features: [
+      {
+        title: "Blocus weeks stay military",
+        text: "After a blocus the planes stayed grey, but their gates went back to normal. Now those weeks keep their camouflaged gate, sandbags and flag.",
+        examples: one("stay"),
+        href: { label: "Open your airport", to: "/airport" },
+      },
+      {
+        title: "A softer shadow at take-off",
+        text: "In focus mode, the shadow of a plane that takes off now moves away, gets lighter and stays on the ground of the airport.",
+        examples: one("shadow"),
+        href: { label: "Open focus mode", to: "/focus" },
+      },
+    ],
+    also: ["The What's new window is shown only once."],
+  },
+  {
+    version: "2.5",
+    previous: "2.4",
+    title: "War mode and a living gate",
+    features: [
+      {
+        title: "The gate during a blocus",
+        text: "The gate becomes a military stand, with crews in uniform, camouflage and a plane of that week's army branch.",
+        examples: [
+          { name: "gate", label: "Transport" },
+          { name: "gate2", label: "Fighter", before: "gate" },
+          { name: "gate3", label: "Giant airlifter", before: "gate" },
+        ],
+        href: { label: "Set up a blocus", to: "/settings?tab=Airport" },
+      },
+      {
+        title: "The airport during a blocus",
+        text: "The whole island gets its war colours.",
+        examples: one("airport"),
+        href: { label: "Open your airport", to: "/airport" },
+      },
+      {
+        title: "The hangar during a blocus",
+        text: "Focus mode builds a military plane, in a military hangar.",
+        examples: one("focus"),
+        href: { label: "Open focus mode", to: "/focus" },
+      },
+      {
+        title: "25 military planes",
+        text: "Five for each level, next to the airliners you already had.",
+        examples: one("fleet"),
+        href: { label: "See them in the hangar", to: "/settings?tab=Hangar" },
+      },
+      {
+        title: "Blocus periods in the settings",
+        text: "Dates, country, colours and army branches.",
+        examples: one("settings"),
+        href: { label: "Open the settings", to: "/settings?tab=Airport" },
+      },
+      {
+        title: "A new week moves the gate",
+        text: "On Monday the stand was simply empty. In 2.5 the old plane leaves, the camera turns to the new gate and the trucks park there. Version 3.5 replaced this with the full departure.",
+        examples: one("week"),
+      },
+      {
+        title: "The plane arrives after the first session",
+        text: "The plane used to appear at once. Now it taxis in, and the trucks drive to it.",
+        examples: one("arrive"),
+        live: "arrive",
+      },
+      {
+        title: "The What's new window",
+        text: "A short tour after each update.",
+        examples: one("news"),
+        missing: "Nothing told you what had changed.",
+      },
+    ],
+  },
+  {
+    version: "2.4",
+    previous: "2.3",
+    title: "Stairs, propellers and the full hangar",
+    features: [
+      {
+        title: "Stairs in front of the plane",
+        text: "On planes with a low tail the stairs were half hidden. Now you see them up to the door.",
+        examples: one("stairs"),
+      },
+      {
+        title: "Propellers in the right place",
+        text: "The propeller is drawn on the nose of the engine, and no longer behind it.",
+        examples: one("props"),
+      },
+      {
+        title: "All the planes in Settings",
+        text: "A new Hangar tab lists every model of every level.",
+        examples: one("hangar"),
+        href: { label: "Open the hangar", to: "/settings?tab=Hangar" },
+      },
+    ],
+  },
+  {
+    version: "2.3",
+    previous: "2.2",
+    title: "Redrawn planes",
+    features: [
+      {
+        title: "Rounder planes",
+        text: "Every model was drawn again, with a round body, a pointed nose and swept wings and tails.",
+        examples: one("planes"),
+        href: { label: "Open the hangar", to: "/settings?tab=Hangar" },
+      },
+      {
+        title: "Equipment that fits the plane",
+        text: "Stairs and trucks go to the real doors. No more stairs against the tail.",
+        examples: one("fit"),
+      },
+    ],
+    also: ["This week's plane is BOARDING on the departures board and on the gate sign."],
+  },
+  {
+    version: "2.2",
+    previous: "2.1",
+    title: "Signs you can read",
+    features: [
+      {
+        title: "Sharp signs on the terminal",
+        text: "The text follows the curve of the building, and you can read it.",
+        examples: one("signs"),
+      },
+      {
+        title: "The menu pushes the page",
+        text: "The open menu used to cover the page. Now the page moves over.",
+        examples: one("menu"),
+      },
+      {
+        title: "Hours per day in the build log",
+        text: "The bars added up all week. Now each bar is one day, with its hours.",
+        examples: one("log"),
+        href: { label: "Open your airport", to: "/airport" },
+      },
+      {
+        title: "The hangar shows your planes",
+        text: "Only the planes you own, no more grey ones.",
+        examples: one("hangar"),
+        href: { label: "Open your airport", to: "/airport" },
+      },
+    ],
+    also: ["You no longer get the same plane twice in a row while others are left."],
+  },
+  {
+    version: "2.1",
+    previous: "2.0",
+    title: "A living gate on the dashboard",
+    features: [
+      {
+        title: "Your plane at its gate",
+        text: "The dashboard showed a building site with the next plane. Now it shows the plane you have reached, with passengers, trucks and jet bridges that grow with it.",
+        examples: one("gate"),
+        href: { label: "Open the dashboard", to: "/" },
+      },
+      {
+        title: "Heat colours in the calendar",
+        text: "The more you studied that day, the darker the orange.",
+        examples: one("heat"),
+        href: { label: "Open the dashboard", to: "/" },
+      },
+      {
+        title: "Double deckers",
+        text: "The biggest class was only 747s. It got two A380-style planes.",
+        examples: one("a380"),
+        href: { label: "Open the hangar", to: "/settings?tab=Hangar" },
+      },
+    ],
+  },
+  {
+    version: "2.0",
+    previous: "1.0",
+    title: "A new look",
+    features: [
+      {
+        title: "Fly into focus mode",
+        text: "Start session used to only start the timer. Now you fly into the hangar, and back out when you leave.",
+        examples: one("start"),
+      },
+      {
+        title: "The hangar in focus mode",
+        text: "The focus page was a big clock above the building site. Now you see your plane being built, one piece at a time.",
+        examples: one("focus"),
+        href: { label: "Open focus mode", to: "/focus" },
+      },
+      {
+        title: "An airport that starts small",
+        text: "It shows only your weeks since you started, with bigger planes, airlines, and a map you can zoom and drag.",
+        examples: one("airport"),
+        href: { label: "Open your airport", to: "/airport" },
+      },
+      {
+        title: "Icon menu",
+        text: "The menu is a bar of icons that opens when you point at it, and the gate got more room.",
+        examples: one("menu"),
+      },
+    ],
+  },
+  {
+    version: "1.0",
+    title: "Where it started",
+    features: [
+      { title: "The first dashboard", text: "Your day, your week, and a plane in scaffolding.", examples: one("dashboard") },
+      { title: "The first airport", text: "The whole school year, with building sites for the months to come.", examples: one("airport") },
+      { title: "The first focus mode", text: "A big clock above the building site.", examples: one("focus") },
+    ],
+  },
+];

@@ -105,6 +105,14 @@ everywhere, stop a forgotten timer, make admin, switch off, delete), who can cre
 nobody), an announcement for everybody's dashboard, the example friends, a copy of the database and an activity log.
 The page never shows notes or messages, but the downloaded database contains everything, so keep it private.
 
+The **Versions** tab shows every new feature of every version, before and now, side by side. The examples are
+recordings of the real old versions, all with the same invented data. **Try it live** plays the Monday departure, the
+arrival and the plane-change film on the current code, with junk data, and saves nothing.
+
+To add a version, put its pictures (`.webp`) and films (`.mp4`) in `public/versions/<version>/`, their sizes in
+`config/version-media.json`, and its texts in `config/version-gallery.ts`. Files in `public/` can be opened by anyone who
+knows their address, so never record real data there.
+
 ## Put it online
 
 The app is served under `/studyTracker`. To change that, see `config/base-path.ts`.
@@ -172,7 +180,7 @@ The stand stays empty until the first session of the week is saved. Then the new
 truck and loaders drive from the waiting area to it. With "reduce motion" switched on in your system, the departure
 shows still pictures, and the other films are skipped.
 
-Try it with invented data on the Admin page, under **New week departure**. The texts are in
+Try it with invented data on the Admin page: **Versions**, 3.5, **Try it live**. The texts are in
 `components/WeekDeparture.tsx`, the numbers in `lib/recap.ts`, the film in `lib/departure.ts`.
 
 ### A bigger plane is finished
@@ -225,7 +233,7 @@ day** uses the course colours. The shades and steps are in `lib/heat.ts`.
 ## What's new
 
 After an update, the app shows once what the new version brings. Once closed, it does not come back until the next version. The text lives in
-`config/whats-new.ts`; add an entry at the top for each new version.
+`config/whats-new.ts`; add an entry at the top for each new version. A version without an entry shows nothing.
 
 ## Focus mode: the hangar
 
@@ -284,6 +292,7 @@ lib/studying.ts      the follow-me car of whoever is studying
 lib/flight.ts        the path and speed of the flight between two islands
 lib/hangar.ts        the animated hangar scene of focus mode
 lib/build.ts         turns this week's hours into build pieces
+public/versions/     the before and now examples of the Admin page (config/version-gallery.ts)
 scripts/             demo data for previews, password reset
 ```
 

@@ -454,7 +454,7 @@ function Blocus({ settings }: { settings: Settings }) {
                   Roundel colours
                   <span className="row" style={{ gap: 6 }}>
                     {p.colors.map((c, ci) => (
-                      <input key={ci} type="color" className="swatch" aria-label={`Roundel colour ${ci + 1}`} value={c} onChange={(e) => upd(i, { colors: p.colors.map((x, xi) => (xi === ci ? e.target.value : x)) as BlocusPeriod["colors"] })} />
+                      <input key={ci} type="color" className="color-pick" aria-label={`Roundel colour ${ci + 1}`} value={c} onChange={(e) => upd(i, { colors: p.colors.map((x, xi) => (xi === ci ? e.target.value : x)) as BlocusPeriod["colors"] })} />
                     ))}
                     <svg width="34" height="34" viewBox="0 0 34 34" aria-hidden="true">
                       <circle cx="17" cy="17" r="16" fill={p.colors[0]} />
