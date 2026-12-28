@@ -1,5 +1,6 @@
 import { finishedSessions, getSettings, listActivities, listCourses, planeClasses, type Session } from "./data";
 import { classFor, getYear, nextClass } from "./airport";
+import { weekRecap } from "./recap";
 import { addDays, DAY_MS, dayKey, fmtShortDate, parseDay, startOfDay, weekStart, WEEKDAYS } from "./time";
 
 const H = 3_600_000;
@@ -118,9 +119,20 @@ export function dashboardStats(uid: number) {
       status: (!current ? "closed" : current.status === "building" ? "building" : "parked") as "closed" | "building" | "parked",
       classes: planeClasses(settings).map((c) => ({ id: c.id, name: c.name, minHours: c.minHours, size: c.size })),
       war: current?.war ?? null,
-      /** Last week's gate, for the new-week transition. */
+      /** The departure of last week's plane was already played this week. */
+      departed: settings.recapWeek === (current?.key ?? ""),
+      /** Last week's gate and its numbers, for the departure that opens a new week. */
       prev: prevWeek
-        ? { key: prevWeek.key, code: prevWeek.code, modelId: prevWeek.modelId, tier: prevWeek.planeId ? planeClasses(settings).findIndex((c) => c.id === prevWeek.planeId) : -1, war: prevWeek.war }
+        ? {
+            key: prevWeek.key,
+            code: prevWeek.code,
+            className: prevWeek.planeName ?? "",
+            modelName: prevWeek.modelName ?? "",
+            registration: prevWeek.registration ?? "",
+            recap: weekRecap({ weekKey: prevWeek.key, range: prevWeek.range, goalMs: settings.weeklyGoalH * H, sessions, closedAt: settings.earlyEnds[prevWeek.key] }),
+            modelId: prevWeek.modelId,
+            tier: prevWeek.planeId ? planeClasses(settings).findIndex((c) => c.id === prevWeek.planeId) : -1, war: prevWeek.war,
+          }
         : null,
     },
   };

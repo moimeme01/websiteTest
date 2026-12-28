@@ -1,9 +1,12 @@
 "use client";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import Gate, { type GatePlay } from "./Gate";
 import type { GateScene } from "@/lib/gate";
 import type { WarTag } from "@/lib/war";
 import GateDuo, { bubblesOf } from "./GateDuo";
+import WeekDeparture from "./WeekDeparture";
+import { api } from "@/lib/client";
+import type { WeekRecap } from "@/lib/recap";
 import ChatBox from "./ChatBox";
 import { useGateChat } from "./useGateChat";
 import { useSocial } from "./SocialProvider";
@@ -29,18 +32,21 @@ type Props = {
   war?: WarTag | null;
   /** Gate next to mine, where friends park. */
   nextCode: string | null;
-  /** Last week's gate, for the new-week transition. */
-  prev?: { key: string; code: string; modelId: string | null; tier: number; war: WarTag | null } | null;
+  /** Last week's gate and its numbers, for the departure that opens a new week. */
+  prev?: { key: string; code: string; modelId: string | null; tier: number; war: WarTag | null; className: string; modelName: string; registration: string; recap: WeekRecap | null } | null;
+  /** That departure was already played (on any device). */
+  departed?: boolean;
 };
 
+/** Week whose departure was closed since the page was loaded: `departed` may still be the old value. */
+let closedNow = "";
 
 /**
  * Dashboard close-up of this week's gate. It shows what you have achieved:
  * the plane of the class you reached, at a gate equipped for it. The next
  * plane is assembled in the hangar (focus mode); its progress is the bar below.
  */
-export default function DashboardGate({ user, baseMs, classes, weekKey, weekStartIso, status, daysLeft, gateCode, nextCode, war = null, prev = null }: Props) {
-  const K_WEEK = `airport.gate.week.${user}`;
+export default function DashboardGate({ user, baseMs, classes, weekKey, weekStartIso, status, daysLeft, gateCode, nextCode, war = null, prev = null, departed = false }: Props) {
   const K_EMPTY = `airport.gate.empty.${user}`;
   const K_ARRIVED = `airport.gate.arrived.${user}`;
   const K_PLANE = `airport.gate.plane.${user}`;
@@ -69,17 +75,7 @@ export default function DashboardGate({ user, baseMs, classes, weekKey, weekStar
   useEffect(() => {
     if (!gateCode) return;
     try {
-      const lastWeek = localStorage.getItem(K_WEEK);
-      localStorage.setItem(K_WEEK, weekKey);
       if (!model) localStorage.setItem(K_EMPTY, weekKey);
-      // A new week: last week's plane leaves, the camera turns to the new gate.
-      if (lastWeek && lastWeek !== weekKey && prev?.modelId && prev.key === lastWeek) {
-        const from: GateScene = { status: "parked", model: prev.modelId, tier: prev.tier, seed: prev.key, code: prev.code, war: prev.war };
-        const to: GateScene = { ...base, model: model ? model : prev.modelId, tier: model ? tier : prev.tier };
-        if (model) localStorage.setItem(K_EMPTY, weekKey);
-        setPlay({ kind: "transition", from, to: { ...to, model: prev.modelId, tier: prev.tier } });
-        return;
-      }
       // The first plane of the week has just been placed: it taxis in.
       if (model && localStorage.getItem(K_EMPTY) === weekKey && localStorage.getItem(K_ARRIVED) !== weekKey) setPlay({ kind: "arrive", to: base });
     } catch {
@@ -105,9 +101,27 @@ export default function DashboardGate({ user, baseMs, classes, weekKey, weekStar
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [weekKey, model, tier, gateCode, idle, play]);
 
-  // Replays asked from the "What's new" tour.
+  // A new week: last week's plane departs, with the recap of its hours. It waits until
+  // no session runs and every dialog is closed ("What's new", saving a session, …).
+  const [leaving, setLeaving] = useState<"no" | "due" | "open">("no");
+  const due = !!gateCode && !!prev?.modelId && !!prev.recap && !departed;
   useEffect(() => {
-    const t = () => prev?.modelId && setPlay({ kind: "transition", from: { status: "parked", model: prev.modelId, tier: prev.tier, seed: prev.key, code: prev.code, war: prev.war }, to: { ...base, model: prev.modelId, tier: prev.tier } });
+    setLeaving((l) => (l === "open" ? l : due && closedNow !== user + weekKey ? "due" : "no"));
+  }, [due, user, weekKey]);
+  useEffect(() => {
+    if (leaving !== "due" || !idle || play) return;
+    const id = setInterval(() => !document.querySelector(".overlay") && setLeaving("open"), 500);
+    return () => clearInterval(id);
+  }, [leaving, idle, play]);
+  const closeDeparture = useCallback(() => {
+    closedNow = user + weekKey;
+    setLeaving("no");
+    api("/api/settings", "PUT", { recapWeek: weekKey }).catch(() => {});
+  }, [user, weekKey]);
+
+  // Replays asked from the "What's new" tour and the button below the gate.
+  useEffect(() => {
+    const t = () => prev?.recap && setLeaving("open");
     const a = () => model && setPlay({ kind: "arrive", to: base });
     // The class before this one (or, with the smallest plane, the same one again).
     const c = () => {
@@ -150,16 +164,23 @@ export default function DashboardGate({ user, baseMs, classes, weekKey, weekStar
   }, [visitors.length]);
 
   const onPlayed = () => {
-    if (play?.kind === "transition" && model) {
-      setPlay({ kind: "arrive", to: base });
-      return;
-    }
     if (play?.kind === "arrive") localStorage.setItem(K_ARRIVED, weekKey);
     setPlay(null);
   };
 
   return (
     <>
+      {leaving === "open" && prev?.recap && (
+        <WeekDeparture
+          departure={{
+            recap: prev.recap,
+            plane: prev,
+            from: { status: "parked", model: prev.modelId, tier: prev.tier, seed: prev.key, code: prev.code, war: prev.war },
+            to: { ...base, status: "building", model: prev.modelId, tier: prev.tier },
+          }}
+          onClose={closeDeparture}
+        />
+      )}
       {war && (
         <div className="war-banner" role="note">
           <span aria-hidden="true">★</span> {war.period}: the airport is at war. This week flies for the {war.country} {war.branch}.
@@ -171,7 +192,7 @@ export default function DashboardGate({ user, baseMs, classes, weekKey, weekStar
             Skip
           </button>
         )}
-        {play && <div className="gate-caption" role="status">{play.kind === "swap" ? caption : play.kind === "transition" ? `New week: gate ${prev?.code ?? ""} → gate ${gateCode ?? ""}` : "Your plane is taxiing to the gate"}</div>}
+        {play && <div className="gate-caption" role="status">{play.kind === "swap" ? caption : "Your plane is taxiing to the gate"}</div>}
         {duo ? (
           <GateDuo
             key={visitor.username}
@@ -247,6 +268,11 @@ export default function DashboardGate({ user, baseMs, classes, weekKey, weekStar
           <span>{daysLeft <= 1 ? "Take-off tonight 23:59" : `Take-off in ${daysLeft} days`}{p.next ? ` · ${Math.round(pct)}%` : ""}</span>
         </div>
       </div>
+      {prev?.recap && (
+        <button type="button" className="link" style={{ fontSize: 13 }} onClick={() => setLeaving("open")}>
+          Replay last week&apos;s departure
+        </button>
+      )}
     </>
   );
 }

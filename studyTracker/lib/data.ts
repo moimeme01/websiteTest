@@ -58,6 +58,8 @@ export type Settings = {
   blocusPast: BlocusPeriod[];
   /** Last app version whose "What's new" the user has seen. */
   seenVersion: string;
+  /** Monday of the week whose opening departure (recap of the week before) was played. */
+  recapWeek: string;
   /** What friends see: that you are studying right now, and which course. */
   shareStudying: boolean;
   shareCourse: boolean;
@@ -273,6 +275,7 @@ function defaults(): Settings {
     blocus: [],
     blocusPast: [],
     seenVersion: "",
+    recapWeek: "",
     shareStudying: true,
     shareCourse: true,
   };

@@ -14,6 +14,23 @@ export type NewsSlide = {
 
 export const WHATS_NEW: { version: string; title: string; slides: NewsSlide[] }[] = [
   {
+    version: "3.5.0",
+    title: "Version 3.5: a real departure every Monday",
+    slides: [
+      {
+        title: "You are the pilot",
+        text: "When a new week starts, last week's plane leaves for good: push-back, taxi, line-up, take-off. Nothing moves until you press the button for the next step.",
+        art: { kind: "planes", models: ["atr", "b737", "747-400"] },
+      },
+      {
+        title: "Each step tells you about your week",
+        text: "Hours worked, sessions, best day, longest session, main course, and a logbook that compares the week with all the others. You can replay it with the button under the gate.",
+        art: { kind: "icon", icon: "transition" },
+        link: { label: "See last week's departure", event: "airport:replay-transition" },
+      },
+    ],
+  },
+  {
     version: "3.4.0",
     title: "Version 3.4: your own island",
     slides: [

@@ -1,9 +1,12 @@
 "use client";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { BASE_PATH } from "@/config/base-path";
+import WeekDeparture, { type Departure } from "@/components/WeekDeparture";
+import { PLANE_CLASSES } from "@/config/planes";
 import { api } from "@/lib/client";
+import { demoDeparture } from "@/lib/recap-demo";
 import type { adminOverview, AdminUser } from "@/lib/admin";
 import type { AppSettings } from "@/lib/db";
 import { fmtAgo, fmtDate, fmtDuration, fmtTime, parseDay, fmtShortDate } from "@/lib/time";
@@ -263,6 +266,8 @@ export default function AdminView({ me, users, overview, app, version, now }: Pr
             </button>
           </form>
 
+          <DepartureExample />
+
           <section className="card col" style={{ gap: 10 }}>
             <h2 style={{ margin: 0 }}>Example friends</h2>
             <p className="lbl" style={{ margin: 0 }}>
@@ -309,5 +314,39 @@ export default function AdminView({ me, users, overview, app, version, now }: Pr
         </div>
       )}
     </>
+  );
+}
+
+/** The film and recap that open a new week, with invented sessions. */
+function DepartureExample() {
+  const [level, setLevel] = useState("airliner");
+  const [war, setWar] = useState(false);
+  const [play, setPlay] = useState<Departure | null>(null);
+  const close = useCallback(() => setPlay(null), []);
+  return (
+    <section className="card col" style={{ gap: 12 }}>
+      <h2 style={{ margin: 0 }}>New week departure</h2>
+      <p className="lbl" style={{ margin: 0 }}>
+        What everybody sees on Monday: last week&apos;s plane leaves and shows the recap. This example uses junk data, new each time, and saves nothing.
+      </p>
+      <label className="field">
+        Plane
+        <select className="in" value={level} onChange={(e) => setLevel(e.target.value)}>
+          {PLANE_CLASSES.map((c) => (
+            <option key={c.id} value={c.id}>
+              {c.name}
+            </option>
+          ))}
+        </select>
+      </label>
+      <label className="check">
+        <input type="checkbox" checked={war} onChange={(e) => setWar(e.target.checked)} />
+        Blocus week
+      </label>
+      <button type="button" className="btn" style={{ alignSelf: "flex-start" }} onClick={() => setPlay(demoDeparture(level, war))}>
+        Play the example
+      </button>
+      {play && <WeekDeparture departure={play} onClose={close} />}
+    </section>
   );
 }

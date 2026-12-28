@@ -13,11 +13,14 @@
  *   terminal | stand | taxiway | grass | runway   →  +x
  * Take-off and landing both go towards -y (up and to the right on screen).
  * Every duration is in `planSwap`.
+ *
+ * The Monday departure (lib/departure.ts) uses the first half of the same film,
+ * with stops: after the push-back, at the holding point and on the runway.
  */
 import type { PlaneModel } from "@/config/plane-models";
 import { liveryFor } from "@/config/airlines";
 import { drawGate, fitGate, gateTier, layout, pushTug, GATE_RATIO, withGatePalette, type GateScene } from "./gate";
-import { C, Iso, drawPlane, drawTree, getModel, hash, hiResRender, mix, planeBox, withOutline, type P2, type RGB } from "./iso";
+import { C, Iso, drawPlane, drawTree, getModel, hash, hiResRender, mix, planeBox, withOutline, type PlanePart, type P2, type RGB } from "./iso";
 import { drawCastShadow } from "./plane";
 
 const clamp = (x: number) => Math.max(0, Math.min(1, x));
@@ -86,7 +89,8 @@ const side = (scene: GateScene): Side => {
   return { scene, m, lay: layout(m, gateTier(m, scene.tier)), lv: liveryFor(scene.seed, m, scene.paint === undefined ? scene.war : scene.paint) };
 };
 
-export function planSwap(fromScene: GateScene, toScene: GateScene) {
+/** `stops`: the plane waits between the steps, so each one ends before the next begins. */
+export function planSwap(fromScene: GateScene, toScene: GateScene, stops = false) {
   const from = side(fromScene);
   const to = side(toScene);
   const S = Math.max(from.m.wing.span, to.m.wing.span);
@@ -107,6 +111,8 @@ export function planSwap(fromScene: GateScene, toScene: GateScene) {
   const push = path([[stop(from), 0], ...arc(taxi - rf, -rf, rf, Math.PI / 2, 0)]);
   const out = path([[taxi, -rf], ...arc(taxi + r, near, r, Math.PI, 0)]);
   const land = path([[rwy, near + 400], [rwy, far]]);
+  // Holding point: just into the turn to the runway, the nose behind the stop bar.
+  const hold = stops ? near + rf + r * 0.2 : out.len;
   const exit = path([...arc(taxi + r, far, r, 0, -Math.PI), ...arc(taxi - rt, -rt, rt, 0, Math.PI / 2), [stop(to), 0]]);
 
   /* Timetable, in seconds */
@@ -122,8 +128,9 @@ export function planSwap(fromScene: GateScene, toScene: GateScene) {
   step("wide", 2.7, 2.3); // camera back
   step("push", 4.2, 3.6);
   step("unhook", 8, 2.6); // tug drives away
-  step("out", 8.9, Math.max(4, out.len / speed + 1));
-  step("roll", T.out.to + 0.5, 3); // take-off run
+  step("out", stops ? T.unhook.to : 8.9, Math.max(4, hold / speed + 1)); // to the holding point
+  step("line", T.out.to, stops ? Math.max(3, (out.len - hold) / speed + 1.5) : 0); // onto the runway
+  step("roll", T.line.to + (stops ? 0 : 0.5), 3); // take-off run
   step("climb", T.roll.to, 2);
   const swapAt = T.climb.to;
   step("land", swapAt, 5.6);
@@ -132,7 +139,7 @@ export function planSwap(fromScene: GateScene, toScene: GateScene) {
   step("dock", T.exit.to + 0.5, 1.5);
   step("serve", T.exit.to + 0.6, 3.4); // trucks to the new plane
 
-  return { from, to, S, L, X1, taxi, rwy, r, near, far, push, out, land, exit, T, swapAt, end: t + 0.3 };
+  return { from, to, S, L, X1, taxi, rwy, r, near, far, push, out, hold, stops, land, exit, T, swapAt, end: t + 0.3 };
 }
 
 /** What is going on, for the caption. */
@@ -151,7 +158,7 @@ export function swapCaption(p: SwapPlan, t: number, name: string) {
 /* ---------- Planes on the move ---------- */
 
 type Mover = { p: Side; nose: P2; mid: P2; ang: number; z: number };
-const mover = (p: Side, mid: P2, tail: number, z = 0): Mover => ({ p, mid, ang: tail, z, nose: [mid[0] - (Math.cos(tail) * p.m.length) / 2, mid[1] - (Math.sin(tail) * p.m.length) / 2] });
+export const mover = (p: Side, mid: P2, tail: number, z = 0): Mover => ({ p, mid, ang: tail, z, nose: [mid[0] - (Math.cos(tail) * p.m.length) / 2, mid[1] - (Math.sin(tail) * p.m.length) / 2] });
 
 /** Speed at lift-off / touchdown and the length of both runs, in world units. */
 const RUN = 62;
@@ -163,7 +170,8 @@ function planeAt(p: SwapPlan, t: number): Mover | null {
     return mover(from, s.at, s.dir);
   }
   if (t < T.roll.from) {
-    const s = pose(p.out, travel(t - T.out.from, T.out.to - T.out.from, p.out.len, 0.2, 0.2), 1.2);
+    const lined = t < T.line.from || !p.stops ? 0 : travel(t - T.line.from, T.line.to - T.line.from, p.out.len - p.hold, 0.3, 0.3);
+    const s = pose(p.out, travel(t - T.out.from, T.out.to - T.out.from, p.hold, 0.2, 0.2) + lined, 1.2);
     return mover(from, s.at, s.dir + Math.PI);
   }
   if (t < p.swapAt) {
@@ -278,7 +286,7 @@ const TAXIWAY: RGB = [126, 132, 139];
 const WHITE: RGB = [236, 238, 236];
 const YELLOW: RGB = [250, 206, 56];
 
-function drawAirport(s: Iso, p: SwapPlan, yp: number, war: boolean, view: { W: number; H: number }) {
+function drawAirport(s: Iso, p: SwapPlan, yp: number, war: boolean, view: { W: number; H: number }, t: number) {
   const Y = (y: number) => y + yp;
   const rect = (x0: number, y0: number, x1: number, y1: number, c: RGB, z = 0) => s.flat([[x0, Y(y0)], [x1, Y(y0)], [x1, Y(y1)], [x0, Y(y1)]], z, c);
   const seen = (x: number, y: number, m = 40) => {
@@ -336,6 +344,16 @@ function drawAirport(s: Iso, p: SwapPlan, yp: number, war: boolean, view: { W: n
   band(start, 0.12, YELLOW);
   band(leave, 0.12, YELLOW);
   for (const s2 of [p.push.pts, p.exit.pts.slice(-14)]) band(s2.filter(([x]) => x > p.X1 - 3), 0.12, YELLOW);
+  // Stop bar at the holding point: red until the plane may line up, then green.
+  if (p.stops) {
+    const go = t > p.T.line.from;
+    const a = Math.PI - Math.acos(clamp((w + 2.2) / p.r));
+    const d = Math.max(2, Math.round(s.k / 3));
+    for (let i = -4; i <= 4; i++) {
+      const rr = p.r + (i / 4) * tw * 0.92;
+      s.px(p.taxi + p.r + Math.cos(a) * rr, Y(p.near + Math.sin(a) * rr), 0.3, d, d, go ? [70, 220, 120] : [255, 60, 50]);
+    }
+  }
   // Edge lights, blue on the taxiway and white on the runway.
   const dot = Math.max(1, Math.round(s.k / 5));
   for (let y = -200; y < y1; y += 8) {
@@ -358,22 +376,28 @@ function drawAirport(s: Iso, p: SwapPlan, yp: number, war: boolean, view: { W: n
 
 /* ---------- One frame ---------- */
 
-function drawMover(s: Iso, mv: Mover, yp: number, t: number) {
+const GEAR_UP: ReadonlySet<PlanePart> = new Set<PlanePart>(["body", "fin", "wingL", "wingR", "engL", "engR", "stabL", "stabR"]);
+
+/** `flying`: high in the air, wheels up and no shadow. */
+export function drawMover(s: Iso, mv: Mover, yp: number, t: number, flying = false) {
   const { m, lv } = mv.p;
   const y = mv.nose[1] + yp;
-  drawCastShadow(s, mv.nose[0], y, mv.ang, m, mv.z, [-400, -400, 400, 500]);
+  if (!flying) drawCastShadow(s, mv.nose[0], y, mv.ang, m, mv.z, [-400, -400, 400, 500]);
   const up = s.like(s.ctx, s.ox, s.oy - mv.z * s.k);
-  withOutline(up, planeBox(mv.nose[0], y, m), (l) => drawPlane(l, mv.nose[0], y, mv.ang, m, { livery: lv, noText: true }));
+  withOutline(up, planeBox(mv.nose[0], y, m), (l) => drawPlane(l, mv.nose[0], y, mv.ang, m, { livery: lv, noText: true, only: flying ? GEAR_UP : undefined }));
   // Red anti-collision light on the roof.
   if (t % 1.1 < 0.14) up.px(mv.mid[0], mv.mid[1] + yp, m.height + 1.4, Math.max(2, Math.round(s.k / 3)), Math.max(2, Math.round(s.k / 3)), [255, 60, 50]);
 }
 
-/** Draw the film at `t` seconds. Returns false when it is over. */
-export function renderSwap(canvas: HTMLCanvasElement, p: SwapPlan, t: number, width: number, scale: number): boolean {
+/**
+ * Draw the film at `t` seconds. Returns false when it is over. `clock` keeps the
+ * people and the lights alive while the film itself stands still.
+ */
+export function renderSwap(canvas: HTMLCanvasElement, p: SwapPlan, t: number, width: number, scale: number, clock = t, ratio = GATE_RATIO): boolean {
   if (t >= p.end) return false;
   const { T } = p;
   const W = Math.max(320, Math.round(width));
-  const H = Math.round(W * GATE_RATIO);
+  const H = Math.round(W * ratio);
   const old = t < p.swapAt;
   const cur = old ? p.from : p.to;
   const c = cameraAt(p, t, W, H);
@@ -398,7 +422,7 @@ export function renderSwap(canvas: HTMLCanvasElement, p: SwapPlan, t: number, wi
   const drawTug = (s: Iso) => tug && pushTug(s, tug.x, tug.y + yp, tug.ang, gateTier(cur.m, cur.scene.tier) >= 4);
   hiResRender(canvas, W, H, scale, (base) =>
     withGatePalette(!!cur.scene.war, () =>
-      drawGate(base, scene, t, {
+      drawGate(base, scene, clock, {
         k: c.k,
         ox: W / 2 - (c.x - (c.y + yp)) * c.k,
         oy: H / 2 - ((c.x + c.y + yp) / 2) * c.k,
@@ -409,7 +433,7 @@ export function renderSwap(canvas: HTMLCanvasElement, p: SwapPlan, t: number, wi
         under: (s) => {
           if (world <= 0) return;
           s.ctx.globalAlpha = world;
-          drawAirport(s, p, yp, !!cur.scene.war, { W, H });
+          drawAirport(s, p, yp, !!cur.scene.war, { W, H }, t);
           s.ctx.globalAlpha = 1;
         },
         behind: (s) => {
@@ -419,7 +443,7 @@ export function renderSwap(canvas: HTMLCanvasElement, p: SwapPlan, t: number, wi
           if (!mv) return;
           const front = tug && tug.x + tug.y > mv.mid[0] + mv.mid[1];
           if (!front) drawTug(s);
-          drawMover(s, mv, yp, t);
+          drawMover(s, mv, yp, clock);
           if (front) drawTug(s);
         },
       }),
