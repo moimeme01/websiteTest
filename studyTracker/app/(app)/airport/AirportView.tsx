@@ -360,7 +360,7 @@ function PlaneCard({ w, classes }: { w: AirportWeek; classes: Props["classes"] }
                 <div key={i} className={`day${future ? " fut" : ""}${i === w.todayIndex ? " today" : ""}`} title={future ? "Not yet" : `${WEEKDAYS[i]}: ${fmtDuration(ms, { zero: "no study" })}`}>
                   <span className="v num">{future ? "" : ms > 0 ? fmtHoursShortLocal(ms) : "–"}</span>
                   <div className="bar-v">
-                    <span style={{ height: `${(ms / maxDay) * 100}%`, background: w.status === "building" ? "#b4531f" : "#1d1d1b" }} />
+                    <span style={{ ["--c" as string]: i, height: `${(ms / maxDay) * 100}%`, background: w.status === "building" ? "#b4531f" : "#1d1d1b" }} />
                   </div>
                   <span className="lbl">{WEEKDAYS[i][0]}</span>
                 </div>

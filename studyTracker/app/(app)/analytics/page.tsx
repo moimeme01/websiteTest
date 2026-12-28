@@ -1,3 +1,5 @@
+import { Fragment, type ReactNode } from "react";
+import { Count } from "@/components/Motion";
 import { requireUser } from "@/lib/auth";
 import PageHeader from "@/components/PageHeader";
 import { MonthBars, SimpleRadar, StackedArea } from "@/components/Charts";
@@ -19,17 +21,17 @@ export default async function AnalyticsPage() {
   const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
   const aboveNote = (v: number, avg: number) => (v <= 0 ? undefined : v > avg ? "More than your average" : v < avg ? "Less than your average" : "Exactly your average");
   const studied = a.heat.filter((h) => h.ms > 0).length;
-  const stats: [string, string][] = [
-    ["Total studied", fmtDuration(L.totalMs, { zero: "0h" })],
-    ["Sessions", String(L.sessions)],
-    ["Study days", String(L.days)],
-    ["Planes departed", String(L.planes)],
-    ["Wrecks", String(L.wrecks)],
-    ["Longest session", fmtDuration(L.longest, { zero: "–" })],
-    ["Best day", fmtDuration(L.maxDay, { zero: "–" })],
-    ["Best 7 days", fmtDuration(L.max7, { zero: "–" })],
-    ["Best 30 days", fmtDuration(L.max30, { zero: "–" })],
-    ["Biggest week", L.biggestWeek ? `${fmtDuration(L.biggestWeek.ms)} (${L.biggestWeek.label})` : "–"],
+  const stats: [string, ReactNode][] = [
+    ["Total studied", <Count key="v" value={L.totalMs} />],
+    ["Sessions", <Count key="v" unit="number" value={L.sessions} />],
+    ["Study days", <Count key="v" unit="number" value={L.days} />],
+    ["Planes departed", <Count key="v" unit="number" value={L.planes} />],
+    ["Wrecks", <Count key="v" unit="number" value={L.wrecks} />],
+    ["Longest session", <Count key="v" value={L.longest} zero="–" />],
+    ["Best day", <Count key="v" value={L.maxDay} zero="–" />],
+    ["Best 7 days", <Count key="v" value={L.max7} zero="–" />],
+    ["Best 30 days", <Count key="v" value={L.max30} zero="–" />],
+    ["Biggest week", L.biggestWeek ? <Fragment key="v"><Count value={L.biggestWeek.ms} /> ({L.biggestWeek.label})</Fragment> : "–"],
   ];
 
   return (

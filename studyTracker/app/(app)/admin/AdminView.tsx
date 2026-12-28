@@ -7,6 +7,7 @@ import { api } from "@/lib/client";
 import VersionGallery from "./VersionGallery";
 import type { adminOverview, AdminUser } from "@/lib/admin";
 import type { AppSettings } from "@/lib/db";
+import { Count } from "@/components/Motion";
 import { fmtAgo, fmtDate, fmtDuration, fmtTime, parseDay, fmtShortDate } from "@/lib/time";
 
 type Props = { me: number; users: AdminUser[]; overview: ReturnType<typeof adminOverview>; app: AppSettings; version: string; now: number };
@@ -66,11 +67,11 @@ export default function AdminView({ me, users, overview, app, version, now }: Pr
     </button>
   );
 
-  const tiles: [string, string, string][] = [
+  const tiles: [string, React.ReactNode, string][] = [
     ["Accounts", String(real.length), `${real.filter((u) => now - Date.parse(u.created_at) < 7 * 86_400_000).length} new in 7 days`],
     ["Active today", String(real.filter((u) => seen(u, 86_400_000)).length), `${real.filter((u) => seen(u, 7 * 86_400_000)).length} in the last 7 days`],
     ["Studying now", String(real.filter((u) => u.running).length), demo.length ? `plus ${demo.filter((u) => u.running).length} example friends` : "timers running"],
-    ["Hours this week", fmtDuration(real.reduce((a, u) => a + u.weekMs, 0), { zero: "0h" }), `${fmtDuration(real.reduce((a, u) => a + u.totalMs, 0), { zero: "0h" })} in total`],
+    ["Hours this week", <Count key="v" still value={real.reduce((a, u) => a + u.weekMs, 0)} />, `${fmtDuration(real.reduce((a, u) => a + u.totalMs, 0), { zero: "0h" })} in total`],
     ["Database", `${overview.sizeMb} MB`, `v${version}, up ${fmtDuration(overview.upMs, { zero: "just now" })}`],
   ];
 
@@ -156,8 +157,8 @@ export default function AdminView({ me, users, overview, app, version, now }: Pr
                         </div>
                       </td>
                       <td>{u.running ? <span className="st studying">Timer running</span> : u.last_seen_at ? fmtAgo(new Date(u.last_seen_at)) : "never"}</td>
-                      <td className="num" style={{ textAlign: "right", whiteSpace: "nowrap" }}>{fmtDuration(u.weekMs, { zero: "0h" })}</td>
-                      <td className="num" style={{ textAlign: "right", whiteSpace: "nowrap" }}>{fmtDuration(u.totalMs, { zero: "0h" })}</td>
+                      <td className="num" style={{ textAlign: "right", whiteSpace: "nowrap" }}><Count still value={u.weekMs} /></td>
+                      <td className="num" style={{ textAlign: "right", whiteSpace: "nowrap" }}><Count still value={u.totalMs} /></td>
                       <td className="num" style={{ textAlign: "right" }}>{u.sessions}</td>
                       <td style={{ textAlign: "right" }}>
                         {u.id === me ? (

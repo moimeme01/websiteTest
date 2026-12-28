@@ -9,4 +9,7 @@
  * version of the gallery to show. Add a line at the top for each new version; a
  * version without a line shows nothing.
  */
-export const WHATS_NEW: { version: string; gallery: string }[] = [{ version: "3.8.1", gallery: "3.8" }];
+export const WHATS_NEW: { version: string; gallery: string }[] = [
+  { version: "3.9.0", gallery: "3.9" },
+  { version: "3.8.1", gallery: "3.8" },
+];

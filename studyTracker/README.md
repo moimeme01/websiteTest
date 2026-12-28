@@ -231,6 +231,13 @@ don't count): light shades are days up to your average, dark shades are days wit
 your average. The scale moves with your average as you save sessions. **Main course of each
 day** uses the course colours. The shades and steps are in `lib/heat.ts`.
 
+## Numbers and graphs that move
+
+Everything that shows hours glides to its new value. After you save a session, the dashboard updates one part after the
+other: the hours of today, the new session, the week, the course, the streak and the radar. Opening a page draws its
+graphs once, when they come on the screen. The timings are in `components/Motion.tsx` and at the end of `app/v3.css`.
+With "reduce motion" switched on in your system, everything shows at once.
+
 ## What's new
 
 After an update, the app shows once what the new version brings. Once closed, it does not come back until the next version. The panel has one tab

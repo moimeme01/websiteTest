@@ -4,6 +4,7 @@ import Link from "next/link";
 import PageHeader from "@/components/PageHeader";
 import DashboardGate from "@/components/DashboardGate";
 import { CourseHoursChart, WeekRadar } from "@/components/Charts";
+import { Arrival, Arrivals, Count, Ring, TodayDial } from "@/components/Motion";
 import { dashboardStats } from "@/lib/stats";
 import { fmtAgo, fmtDuration, fmtTime } from "@/lib/time";
 
@@ -23,10 +24,6 @@ export default async function DashboardPage() {
   const uid = user.id;
   const s = dashboardStats(uid);
   const { announcement } = getAppSettings();
-  const pct = Math.min(100, Math.round((s.todayMs / Math.max(1, s.goalMs)) * 100));
-  const angle = Math.PI * (1 - pct / 100);
-  const arcX = 110 + 100 * Math.cos(angle);
-  const arcY = 105 - 100 * Math.sin(angle);
   const cur = s.year.current;
   const firstRun = s.recent.length === 0;
   const term = cur ? s.year.terminals[cur.terminal] : null;
@@ -42,28 +39,13 @@ export default async function DashboardPage() {
       <div className="dash">
         {/* Left column */}
         <div className="col">
-          <section className="card" style={{ textAlign: "center" }}>
-            <svg width="220" height="112" viewBox="0 0 220 112" role="img" aria-label={`${pct}% of daily goal`} style={{ maxWidth: "100%" }}>
-              <path d="M10 105 A100 100 0 0 1 210 105" fill="none" stroke="#eeeeea" strokeWidth="10" />
-              {pct > 0 && <path d={`M10 105 A100 100 0 0 1 ${arcX.toFixed(1)} ${arcY.toFixed(1)}`} fill="none" stroke="#1d1d1b" strokeWidth="10" />}
-            </svg>
-            <div style={{ marginTop: -62, display: "flex", flexDirection: "column", gap: 2 }}>
-              <span className="lbl">{fmtTime(new Date())}</span>
-              <span style={{ font: "700 38px var(--mono)" }}>{fmtDuration(s.todayMs, { zero: "0h" })}</span>
-              <span className="lbl">studied today</span>
-            </div>
-            <div className="bar" style={{ margin: "14px 0 6px" }}>
-              <span style={{ width: `${pct}%` }} />
-            </div>
-            <div style={{ fontSize: 13, fontWeight: 600 }}>
-              {pct}% of {fmtDuration(s.goalMs)} daily goal
-            </div>
+          <TodayDial ms={s.todayMs} goalMs={s.goalMs} time={fmtTime(new Date())}>
             {s.studyDayCount > 1 && s.todayMs > 0 && (
-              <div style={{ marginTop: 10, fontSize: 13, color: "var(--ink-2)" }}>
+              <div key={`${s.rank}/${s.studyDayCount}`} className="swap" style={{ marginTop: 10, fontSize: 13, color: "var(--ink-2)" }}>
                 Today is in the {s.percentile >= 50 ? `top ${100 - s.percentile}%` : `bottom ${s.percentile || 1}%`} of study days ({s.rank}/{s.studyDayCount})
               </div>
             )}
-          </section>
+          </TodayDial>
 
           <section className="card">
             <h2>Calendar</h2>
@@ -82,7 +64,9 @@ export default async function DashboardPage() {
                     title={c.future ? undefined : `${fmtHoursShort(c.ms)} studied`}
                   >
                     {c.day}
-                    <b>{c.future ? "" : c.ms > 0 ? fmtHoursShort(c.ms) : "-"}</b>
+                    <b key={fmtHoursShort(c.ms)} className="swap">
+                      {c.future ? "" : c.ms > 0 ? fmtHoursShort(c.ms) : "-"}
+                    </b>
                   </div>
                 ) : (
                   <span key={i} />
@@ -99,7 +83,9 @@ export default async function DashboardPage() {
               </Link>
             </div>
             <div className="lbl" style={{ margin: "-6px 0 10px" }}>
-              {s.todayCount} today
+              <span key={s.todayCount} className="swap">
+                {s.todayCount} today
+              </span>
             </div>
             {firstRun ? (
               <div className="empty">
@@ -107,26 +93,30 @@ export default async function DashboardPage() {
                 <span>Press Start session. When you stop, you&apos;ll pick the course and add notes.</span>
               </div>
             ) : (
-              s.recent.map((r) => (
-                <div key={r.id} className="row" style={{ alignItems: "flex-start", padding: "10px 0", borderTop: "1px solid var(--line-soft)" }}>
-                  <span className="swatch" style={{ background: r.course_color ?? "#c4c4bd", marginTop: 4 }} />
-                  <div className="grow" style={{ minWidth: 0 }}>
-                    <div style={{ fontWeight: 600 }}>{r.course_name ?? "No course"}</div>
-                    <div className="lbl">
-                      {r.notes ? `${r.notes} · ` : ""}
-                      {fmtAgo(new Date(r.end_at!))}
-                    </div>
-                    {r.activity_name && (
-                      <span className="chip" style={{ marginTop: 4 }}>
-                        {r.activity_name}
+              <Arrivals>
+                {s.recent.map((r) => (
+                  <Arrival key={r.id}>
+                    <div className="row" style={{ alignItems: "flex-start", padding: "10px 0", borderTop: "1px solid var(--line-soft)" }}>
+                      <span className="swatch" style={{ background: r.course_color ?? "#c4c4bd", marginTop: 4 }} />
+                      <div className="grow" style={{ minWidth: 0 }}>
+                        <div style={{ fontWeight: 600 }}>{r.course_name ?? "No course"}</div>
+                        <div className="lbl">
+                          {r.notes ? `${r.notes} · ` : ""}
+                          {fmtAgo(new Date(r.end_at!))}
+                        </div>
+                        {r.activity_name && (
+                          <span className="chip" style={{ marginTop: 4 }}>
+                            {r.activity_name}
+                          </span>
+                        )}
+                      </div>
+                      <span className="num" style={{ fontSize: 15 }}>
+                        {fmtDuration(r.duration_ms)}
                       </span>
-                    )}
-                  </div>
-                  <span className="num" style={{ fontSize: 15 }}>
-                    {fmtDuration(r.duration_ms)}
-                  </span>
-                </div>
-              ))
+                    </div>
+                  </Arrival>
+                ))}
+              </Arrivals>
             )}
           </section>
         </div>
@@ -188,20 +178,26 @@ export default async function DashboardPage() {
               </ol>
             </section>
           )}
-          <section className="card">
+          <section className="card study-days">
             <h2>Study days</h2>
             <div className="grid2">
               <div>
                 <div className="lbl">Daily average</div>
-                <div className="big">{fmtDuration(s.dailyAvgMs, { zero: "–" })}</div>
+                <div className="big">
+                  <Count value={s.dailyAvgMs} zero="–" delay={600} />
+                </div>
               </div>
               <div>
                 <div className="lbl">Session average</div>
-                <div className="big">{fmtDuration(s.sessionAvgMs, { zero: "–" })}</div>
+                <div className="big">
+                  <Count value={s.sessionAvgMs} zero="–" delay={600} />
+                </div>
               </div>
               <div>
                 <div className="lbl">Week</div>
-                <div className="big">{fmtDuration(s.weekMs, { zero: "0h" })}</div>
+                <div className="big">
+                  <Count value={s.weekMs} delay={600} />
+                </div>
                 <div className="bar">
                   <span style={{ width: `${Math.min(100, (s.weekMs / s.weeklyGoalMs) * 100)}%` }} />
                 </div>
@@ -211,7 +207,9 @@ export default async function DashboardPage() {
               </div>
               <div>
                 <div className="lbl">Month</div>
-                <div className="big">{fmtDuration(s.monthMs, { zero: "0h" })}</div>
+                <div className="big">
+                  <Count value={s.monthMs} delay={600} />
+                </div>
                 <div className="bar">
                   <span style={{ width: `${Math.min(100, (s.monthMs / s.monthlyGoalMs) * 100)}%` }} />
                 </div>
@@ -241,7 +239,7 @@ export default async function DashboardPage() {
               {s.lastDays.map((d, i) => (
                 <div key={i} style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 6 }}>
                   <span className="lbl">{d.label}</span>
-                  <Ring ratio={d.ratio} label={fmtHoursShort(d.ms)} />
+                  <Ring index={i} ratio={d.ratio} label={fmtHoursShort(d.ms)} />
                 </div>
               ))}
             </div>
@@ -261,18 +259,4 @@ function fmtHoursShort(ms: number) {
   if (h <= 0) return "0h";
   if (h < 1) return `${Math.round(h * 60)}m`;
   return `${Math.round(h)}h`;
-}
-
-function Ring({ ratio, label }: { ratio: number; label: string }) {
-  const r = 19;
-  const c = 2 * Math.PI * r;
-  return (
-    <svg width="40" height="40" viewBox="0 0 48 48" role="img" aria-label={label}>
-      <circle cx="24" cy="24" r={r} fill="none" stroke="#eeeeea" strokeWidth="4" />
-      <circle cx="24" cy="24" r={r} fill="none" stroke={ratio >= 1 ? "#2f9e62" : "#1d1d1b"} strokeWidth="4" strokeDasharray={`${c * ratio} ${c}`} transform="rotate(-90 24 24)" />
-      <text x="24" y="28" textAnchor="middle" style={{ font: "700 12px var(--mono)" }}>
-        {label}
-      </text>
-    </svg>
-  );
 }

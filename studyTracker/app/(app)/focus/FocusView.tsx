@@ -11,6 +11,7 @@ import { liveryFor } from "@/config/airlines";
 import type { BuildClass } from "@/lib/build";
 import type { WarTag } from "@/lib/war";
 import { getModel, PART_NAMES } from "@/lib/iso";
+import { Pieces } from "@/components/Motion";
 import { fmtClock, fmtDuration } from "@/lib/time";
 
 type Props = {
@@ -143,11 +144,7 @@ export default function FocusView({ baseMs, classes, weekKey, weekStartIso, stat
               {lvT.airline.name} · <span className="num">{lvT.registration}</span>
             </div>
           )}
-          <div className="pieces dark" aria-hidden="true">
-            {Array.from({ length: p.pieces }, (_, i) => (
-              <span key={i} className={i < p.piecesDone ? "done" : i === p.piecesDone ? "now" : ""} style={i === p.piecesDone ? { ["--f" as string]: `${p.pieceFrac * 100}%` } : undefined} />
-            ))}
-          </div>
+          <Pieces key={p.next?.id} total={p.pieces} done={p.piecesDone + p.pieceFrac} className="dark" />
           <div className="between" style={{ fontSize: 13 }}>
             <span>
               Piece {Math.min(p.pieces, p.piecesDone + (p.next ? 1 : 0))} of {p.pieces}

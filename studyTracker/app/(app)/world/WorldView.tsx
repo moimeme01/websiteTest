@@ -7,6 +7,7 @@ import PlaneThumb from "@/components/PlaneThumb";
 import { useSocial } from "@/components/SocialProvider";
 import { api } from "@/lib/client";
 import type { Person, WorldAirport } from "@/lib/social";
+import { Count } from "@/components/Motion";
 import { fmtDuration } from "@/lib/time";
 
 const ORDER = { studying: 0, break: 1, online: 2, away: 3 };
@@ -176,10 +177,10 @@ export default function WorldView({ airports, requests, username }: { airports: 
                           )}
                         </td>
                         <td className="num" style={{ textAlign: "right", whiteSpace: "nowrap" }}>
-                          {fmtDuration(f.todayMs, { zero: "0h" })}
+                          <Count still value={f.todayMs} />
                         </td>
                         <td className="num" style={{ textAlign: "right", whiteSpace: "nowrap" }}>
-                          {fmtDuration(f.plane.hoursMs, { zero: "0h" })}
+                          <Count still value={f.plane.hoursMs} />
                         </td>
                         <td>
                           <div className="row" style={{ justifyContent: "flex-end" }}>
