@@ -160,6 +160,7 @@ export default async function DashboardPage() {
             nextCode={cur ? `${cur.satellite}${cur.gate + 1}` : null}
             war={s.plane.war}
             prev={s.plane.prev}
+            departed={s.plane.departed}
           />
           <Link href="/airport" style={{ fontSize: 13 }}>
             See the whole airport

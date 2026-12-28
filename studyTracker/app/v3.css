@@ -108,3 +108,51 @@
 .name-check.free { color: #1d7a48; font-weight: 600; }
 .name-check.taken { color: var(--danger); font-weight: 600; }
 .name-check .link { margin-left: 8px; color: var(--ink); }
+
+/* A new week: the departure of last week's plane, step by step */
+.departure { position: fixed; inset: 0; z-index: 55; overflow: auto; display: grid; place-items: center; padding: 16px; background: rgba(20, 26, 34, .82); animation: departure-in .35s ease-out; }
+.departure-box { width: min(1060px, 100%); background: #fff; border: 2px solid var(--ink); border-radius: 8px; overflow: hidden; }
+.departure-view { position: relative; height: clamp(240px, calc(100vh - 250px), 660px); background: #a9cf93; overflow: hidden; }
+.departure-view canvas { display: block; width: 100%; height: 100%; image-rendering: pixelated; }
+.departure-panel { border-top: 2px solid var(--ink); padding: 14px 22px 20px; display: grid; grid-template-columns: minmax(0, 1fr) 268px; gap: 14px 24px; align-items: end; }
+.departure-steps { grid-column: 1 / -1; list-style: none; margin: 0; padding: 0; display: flex; gap: 6px; }
+.departure-steps li { flex: 1; min-width: 0; border-top: 5px solid var(--line-soft); padding-top: 5px; font: 600 12px var(--mono); color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.departure-steps li.done { border-color: var(--ink); }
+.departure-steps li.now { border-color: var(--accent); color: var(--ink); }
+.departure-next { justify-self: end; }
+.departure-stat { min-height: 122px; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 24px; align-items: center; animation: departure-stat .3s ease-out; }
+.departure-head h2 { font-size: 32px; line-height: 1.15; margin: 2px 0 6px; overflow-wrap: anywhere; }
+.departure-head h2.long { font-size: 21px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.departure-head p { margin: 0; line-height: 1.45; color: var(--ink-2); }
+.departure-side { display: flex; flex-direction: column; gap: 8px; margin: 0; padding: 0; list-style: none; min-width: 0; }
+.departure-side .bar { height: 10px; }
+.departure-side .bar > span { background: var(--accent); }
+.departure-tiles { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px 14px; }
+.departure-tiles dd { margin: 0; font-size: 16px; }
+.departure-cols { flex-direction: row; align-items: flex-end; gap: 6px; }
+.departure-cols li { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: center; gap: 3px; }
+.departure-cols .num { font-size: 10px; white-space: nowrap; color: var(--muted); }
+.departure-cols i { width: 100%; max-width: 44px; background: #d9d3c8; }
+.departure-cols .best i { background: var(--accent); }
+.departure-cols .best .num, .departure-cols .best .lbl { color: var(--ink); font-weight: 700; }
+.departure-share { display: flex; gap: 2px; height: 14px; }
+.departure-share span { min-width: 3px; }
+.departure-courses { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 3px; font-size: 13px; }
+.departure-courses li { display: flex; align-items: center; gap: 7px; min-width: 0; }
+.departure-courses .swatch { border: 0; border-radius: 0; width: 10px; height: 10px; }
+.departure-courses .num { white-space: nowrap; }
+.departure-courses .grow { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+@keyframes departure-in { from { opacity: 0; } }
+@keyframes departure-stat { from { opacity: 0; transform: translateY(8px); } }
+@media (max-width: 860px) {
+  .departure { padding: 8px; }
+  .departure-view { height: min(65vw, calc(100vh - 380px)); min-height: 220px; }
+  .departure-panel { grid-template-columns: minmax(0, 1fr); padding: 12px 14px 16px; }
+  .departure-stat { grid-template-columns: minmax(0, 1fr); gap: 12px; align-content: start; min-height: 230px; }
+  .departure-head h2 { font-size: 26px; }
+  .departure-steps li { font-size: 0; padding: 0; }
+  .departure-steps li.now { flex-grow: 3; font-size: 12px; padding-top: 5px; }
+  .departure-next { width: 100%; white-space: normal; }
+  .departure .gate-caption { top: auto; bottom: 8px; }
+}
+@media (prefers-reduced-motion: reduce) { .departure, .departure-stat { animation: none; } }

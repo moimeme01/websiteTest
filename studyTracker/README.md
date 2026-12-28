@@ -155,13 +155,20 @@ the week runs, the gate screen and the Departures board show BOARDING.
 
 ### A new week at the gate
 
-On the first visit of a new week the dashboard plays a short film (about 8 seconds,
-Skip button in the corner): last week's plane is pushed back and taxis away, its
-trucks drive off, the camera turns to the new gate, and the ground services park in
-the painted waiting area of the new stand. The stand stays empty until the first
-session of the week is saved. Then the new plane taxis in and the stairs, fuel truck
-and loaders drive from the waiting area to it. With "reduce motion" switched on in
-your system, the films are skipped. The timings are at the top of `components/Gate.tsx`.
+On the first visit of a new week, last week's plane departs in full screen. The departure has steps, and each one
+shows a number of the week: hours (gate), sessions (push-back), best day (taxi), longest session (line-up), main course
+(take-off) and the logbook with the rank of the week (cruise). The plane waits at the end of each step until you press
+the button. Pressed while the plane still moves, the button hurries it to the next step. Then the camera turns to the
+new gate, where the ground services park. **Skip** or Esc closes it, and **Replay last week's departure** under the
+gate shows it again. It plays once per account, on whichever device you open first, and not while a session is running.
+A week without study has no plane, so it has no departure.
+
+The stand stays empty until the first session of the week is saved. Then the new plane taxis in and the stairs, fuel
+truck and loaders drive from the waiting area to it. With "reduce motion" switched on in your system, the departure
+shows still pictures, and the other films are skipped.
+
+Try it with invented data on the Admin page, under **New week departure**. The texts are in
+`components/WeekDeparture.tsx`, the numbers in `lib/recap.ts`, the film in `lib/departure.ts`.
 
 ### A bigger plane is finished
 
@@ -263,6 +270,8 @@ lib/plane.ts         the plane models: round fuselage, wings, engines, tail, gea
                      real door / cargo positions (planeDoors) and shape test (planeHit)
 lib/gate.ts          the gate scene, for one plane or two (terminal, bridges, vehicles)
 lib/gate-swap.ts     the film when a bigger plane takes the gate
+lib/departure.ts     the departure that opens a new week
+lib/recap.ts         the numbers of a finished week (recap-demo.ts: invented ones for the Admin page)
 lib/island.ts        the land: coast, beaches, runways (config/islands.ts holds the shapes)
 lib/island-draw.ts   draws the land and its sights (volcano, villages, boats, trees)
 lib/studying.ts      the follow-me car of whoever is studying

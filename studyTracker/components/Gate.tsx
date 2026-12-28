@@ -6,38 +6,19 @@ import { textScaleFor } from "@/lib/iso";
 
 /**
  * A one-off animation on the gate:
- *  - "transition": a new week starts. Last week's plane is pushed back and
- *    taxis away, its ground services drive off, the camera turns to the new
- *    gate, and the services park in its waiting area (about 8 s).
  *  - "arrive": the first session of the week is saved. The plane taxis in
  *    and the services drive from the waiting area to it (about 6 s).
  *  - "swap": a bigger plane is finished. The old one leaves for the runway and
  *    takes off, the new one lands and takes its place (see lib/gate-swap.ts).
+ * The start of a new week has its own full-screen film: components/WeekDeparture.tsx.
  */
-export type GatePlay = { kind: "swap"; from: GateScene; to: GateScene; name: string } | { kind: "transition"; from: GateScene; to: GateScene } | { kind: "arrive"; to: GateScene };
+export type GatePlay = { kind: "swap"; from: GateScene; to: GateScene; name: string } | { kind: "arrive"; to: GateScene };
 
-const DEPART = 4.2;
-const TURN = 0.9;
-const PARK = 3.2;
 const ARRIVE = 6;
-const ROT = 0.55;
-
-const ease = (x: number) => (x <= 0 ? 0 : x >= 1 ? 1 : x * x * (3 - 2 * x));
 
 /** Scene at time `t` (seconds) of a play, or null when it is over. */
 function frameOf(play: Exclude<GatePlay, { kind: "swap" }>, t: number): GateScene | null {
-  if (play.kind === "arrive") {
-    if (t >= ARRIVE) return null;
-    return { ...play.to, anim: { kind: "arrive", u: t / ARRIVE } };
-  }
-  if (t < DEPART) return { ...play.from, anim: { kind: "depart", u: t / DEPART } };
-  if (t < DEPART + TURN) return { ...play.from, anim: { kind: "depart", u: 1, rot: ROT * ease((t - DEPART) / TURN) } };
-  const tp = t - DEPART - TURN;
-  if (tp < PARK) {
-    const turnIn = Math.min(1, tp / TURN);
-    return { ...play.to, anim: { kind: "waiting", u: tp / PARK, rot: -ROT * (1 - ease(turnIn)) } };
-  }
-  return null;
+  return t < ARRIVE ? { ...play.to, anim: { kind: "arrive", u: t / ARRIVE } } : null;
 }
 
 /**

@@ -536,9 +536,9 @@ export function withGatePalette<T>(war: boolean, fn: () => T): T {
   }
 }
 
-export function renderGate(canvas: HTMLCanvasElement, scene: GateScene, t = 0, width = GATE_W, scale = 1) {
+export function renderGate(canvas: HTMLCanvasElement, scene: GateScene, t = 0, width = GATE_W, scale = 1, ratio = GATE_RATIO) {
   const w = Math.max(320, Math.round(width));
-  hiResRender(canvas, w, Math.round(w * GATE_RATIO), scale, (base) => withGatePalette(!!scene.war, () => drawGate(base, scene, t)));
+  hiResRender(canvas, w, Math.round(w * ratio), scale, (base) => withGatePalette(!!scene.war, () => drawGate(base, scene, t)));
 }
 
 /** Where the stand sits in the canvas in the normal view. */
