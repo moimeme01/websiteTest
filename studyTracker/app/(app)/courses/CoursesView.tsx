@@ -4,7 +4,7 @@ import { useRouter } from "next/navigation";
 import { CourseHoursChart, Sparkline, UsageDonut } from "@/components/Charts";
 import { COURSE_COLORS } from "@/components/colors";
 import { api } from "@/lib/client";
-import { fmtDuration } from "@/lib/time";
+import { Count } from "@/components/Motion";
 
 type C = { id: number; name: string; color: string; archived: number; ms: number; sessions: number };
 type A = { id: number; name: string; ms: number; uses: number; spark: number[] };
@@ -123,9 +123,11 @@ export default function CoursesView({ courses, activities, totalUses }: { course
                           </span>
                         </td>
                         <td className="num" style={{ textAlign: "right" }}>
-                          {fmtDuration(c.ms, { zero: "0h" })}
+                          <Count value={c.ms} />
                         </td>
-                        <td style={{ textAlign: "right" }}>{c.sessions}</td>
+                        <td style={{ textAlign: "right" }}>
+                          <Count unit="number" value={c.sessions} />
+                        </td>
                         <td>
                           <div className="row" style={{ justifyContent: "flex-end", gap: 6 }}>
                             <button className="btn ghost sm" type="button" onClick={() => setEditing({ id: c.id, name: c.name, color: c.color })}>
@@ -210,9 +212,11 @@ export default function CoursesView({ courses, activities, totalUses }: { course
                         )}
                       </td>
                       <td className="num" style={{ textAlign: "right" }}>
-                        {fmtDuration(a.ms, { zero: "0h" })}
+                        <Count value={a.ms} />
                       </td>
-                      <td style={{ textAlign: "right" }}>{a.uses}</td>
+                      <td style={{ textAlign: "right" }}>
+                        <Count unit="number" value={a.uses} />
+                      </td>
                       <td style={{ width: 120 }}>
                         <Sparkline data={a.spark} />
                       </td>

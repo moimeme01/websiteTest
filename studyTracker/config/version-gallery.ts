@@ -55,6 +55,42 @@ const one = (name: string) => [{ name }];
 
 export const VERSIONS: Version[] = [
   {
+    version: "3.9",
+    previous: "3.8",
+    title: "Graphs that move",
+    features: [
+      {
+        title: "Your hours climb after a session",
+        tab: "After a session",
+        text: "The numbers and graphs of the dashboard jumped to their new value. Now the hours count up and the dial fills, then the week, the course, the streak and the radar follow. The dial turns green when you reach your goal.",
+        examples: [
+          { name: "hours", label: "Today" },
+          { name: "week", label: "Week and courses" },
+          { name: "streak", label: "Streak and radar" },
+        ],
+      },
+      {
+        title: "Analytics draws itself",
+        tab: "Analytics",
+        text: "The numbers count up, the curves draw from left to right and the calendars fill week by week. Each graph waits until you scroll to it.",
+        examples: one("analytics"),
+        href: { label: "Open Analytics", to: "/analytics" },
+      },
+      {
+        title: "The courses rise",
+        tab: "Courses",
+        text: "On the Courses page, the bars rise, the ring of activities closes and the small curves trace themselves.",
+        examples: one("courses"),
+        href: { label: "Open Courses", to: "/courses" },
+      },
+    ],
+    also: [
+      "In focus mode, the pieces of the plane fill smoothly. The bars of a week on the Airport page grow when you open it.",
+      "On the Friends and Admin pages, the hours count up when they refresh.",
+      "With \"reduce motion\" switched on in your system, everything shows at once.",
+    ],
+  },
+  {
     version: "3.8",
     previous: "3.7",
     title: "Say what you are studying",

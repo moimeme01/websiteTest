@@ -1,5 +1,6 @@
 "use client";
-import { useRef, useState, type PointerEvent, type ReactNode } from "react";
+import { useState, type PointerEvent, type ReactNode } from "react";
+import { useSeen } from "./Motion";
 
 export type HeatCell = { key: string; date: string; future: boolean; today: boolean; bg: string; value: string; note?: string };
 export type HeatMonth = { col: number; label: string };
@@ -8,7 +9,7 @@ const ROWS = ["Mon", "", "Wed", "", "Fri", "", "Sun"];
 
 /** Year calendar: one column per week (Monday on top), one square per day. */
 export default function Heatmap({ title, summary, cells, months, legend }: { title: string; summary?: ReactNode; cells: HeatCell[]; months: HeatMonth[]; legend: ReactNode }) {
-  const box = useRef<HTMLDivElement>(null);
+  const { ref: box, seen } = useSeen<HTMLDivElement>();
   const [tip, setTip] = useState<{ i: number; x: number; y: number } | null>(null);
 
   const point = (e: PointerEvent) => {
@@ -33,7 +34,7 @@ export default function Heatmap({ title, summary, cells, months, legend }: { tit
       <div className="heat-box" ref={box} onPointerOver={point} onPointerDown={point} onPointerLeave={() => setTip(null)}>
         {/* rtl so the scroll starts on the most recent weeks */}
         <div className="scroll-x" style={{ direction: "rtl" }} onScroll={() => setTip(null)}>
-          <div className="heat" role="img" aria-label={title} style={{ direction: "ltr", gridTemplateColumns: `28px repeat(${cells.length / 7}, minmax(12px, 1fr))` }}>
+          <div className={seen ? "heat" : "heat wait"} role="img" aria-label={title} style={{ direction: "ltr", gridTemplateColumns: `28px repeat(${cells.length / 7}, minmax(12px, 1fr))` }}>
             {months.map((m) => (
               <span key={m.col} className="heat-month" style={{ gridColumn: `${m.col + 2} / span 3` }}>
                 {m.label}
@@ -46,7 +47,7 @@ export default function Heatmap({ title, summary, cells, months, legend }: { tit
             ))}
             {cells.map((x, i) =>
               x.future ? null : (
-                <i key={x.key} data-i={i} className={x.today ? "today" : undefined} style={{ gridColumn: Math.floor(i / 7) + 2, gridRow: (i % 7) + 2, background: x.bg }} />
+                <i key={x.key} data-i={i} className={x.today ? "today" : undefined} style={{ gridColumn: Math.floor(i / 7) + 2, gridRow: (i % 7) + 2, background: x.bg, ["--c" as string]: Math.floor(i / 7) }} />
               ),
             )}
           </div>

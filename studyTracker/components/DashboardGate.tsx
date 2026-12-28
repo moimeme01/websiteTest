@@ -18,6 +18,7 @@ import { PARKED, GATE_KIT, WAR_KIT, gateTier } from "@/lib/gate";
 import { getModel } from "@/lib/iso";
 import { modelFor } from "@/config/plane-models";
 import { fmtDuration } from "@/lib/time";
+import { Count, Pieces } from "./Motion";
 
 type Props = {
   /** Whose gate: this browser may be shared by several accounts. */
@@ -254,15 +255,13 @@ export default function DashboardGate({ user, baseMs, classes, weekKey, weekStar
               <>Empty stand: one hour of study brings the first plane</>
             )}
           </span>
-          <span className="num">{fmtDuration(totalMs, { zero: "0h" })}</span>
+          <span className="num">
+            <Count value={totalMs} delay={600} ms={2200} />
+          </span>
         </div>
         {finished && <div className="gate-ready" role="status">Your {p.current!.name} is finished. It flies in when you save this session.</div>}
         {kit && <div className="lbl gate-kit">{kit.line}</div>}
-        <div className="pieces" aria-hidden="true">
-          {Array.from({ length: p.pieces }, (_, i) => (
-            <span key={i} className={i < p.piecesDone ? "done" : i === p.piecesDone ? "now" : ""} style={i === p.piecesDone ? { ["--f" as string]: `${p.pieceFrac * 100}%` } : undefined} />
-          ))}
-        </div>
+        <Pieces key={p.next?.id} total={p.pieces} done={p.piecesDone + p.pieceFrac} delay={600} />
         <div className="between lbl">
           <span>{p.next ? `In the hangar: ${p.next.name}, piece ${Math.min(p.pieces, p.piecesDone + 1)}/${p.pieces} · ${fmtDuration(p.msToNextClass)} to go` : "Biggest plane reached: the gate is complete"}</span>
           <span>{daysLeft <= 1 ? "Take-off tonight 23:59" : `Take-off in ${daysLeft} days`}{p.next ? ` · ${Math.round(pct)}%` : ""}</span>

@@ -286,3 +286,51 @@
   .compare-switch button[aria-pressed="true"] { background: var(--ink); color: #fff; }
   .compare.one figcaption, .compare.one.now .before, .compare.one.before .now { display: none; }
 }
+
+/* 3.9: numbers and graphs glide to their new value (see components/Motion.tsx).
+   --d: how long a part waits after a save, so the changes follow each other. */
+:root { --goal: #2f9e62; }
+.bar > span { transition: width 1.5s cubic-bezier(.65, 0, .35, 1) var(--d, 0s); animation: bar-open .9s cubic-bezier(.65, 0, .35, 1); }
+.bar.live > span, .departure-side .bar > span { transition: none; animation: none; }
+.study-days { --d: .6s; }
+@keyframes bar-open { from { width: 0; } }
+.daylog .bar-v span { transition: height .8s cubic-bezier(.65, 0, .35, 1); animation: day-open .7s cubic-bezier(.33, 1, .68, 1) calc(var(--c) * 60ms) backwards; }
+@keyframes day-open { from { height: 0; } }
+
+.count { display: inline-grid; white-space: nowrap; }
+.count > span { grid-area: 1 / 1; }
+.count-end { opacity: 0; pointer-events: none; user-select: none; }
+
+.today-dial { text-align: center; }
+.today-dial svg { max-width: 100%; }
+.today-dial .bar { margin: 14px 0 6px; }
+.today-hours { margin-top: -62px; display: flex; flex-direction: column; gap: 2px; }
+.today-total { font: 700 38px var(--mono); }
+.today-goal { font-size: 13px; font-weight: 600; }
+.today-clock { position: relative; }
+.added { position: absolute; left: 50%; top: -5px; padding: 3px 9px; border-radius: 999px; background: var(--goal); color: #fff; font: 700 13px var(--mono); white-space: nowrap; opacity: 0; transform: translateX(-50%); animation: added 2.6s ease-out; }
+@keyframes added { 0% { opacity: 0; transform: translate(-50%, 8px); } 14%, 78% { opacity: 1; transform: translate(-50%, 0); } 100% { opacity: 0; transform: translate(-50%, -3px); } }
+.today-dial .reached .arc { animation: arc-reached .5s ease-out; }
+@keyframes arc-reached { 40% { stroke-width: 15; } }
+.ring.reached { animation: ring-reached .45s ease-out; }
+@keyframes ring-reached { 40% { transform: scale(1.16); } }
+
+.cal .c { transition: background-color 1s ease .5s, color 1s ease .5s; }
+.swap { animation: swap .5s ease-out; }
+@keyframes swap { from { opacity: 0; } }
+
+/* A new session slides into the list. */
+.arrival { display: grid; grid-template-rows: 1fr; }
+.arrival > div { min-height: 0; overflow: hidden; }
+.arrival.new { animation: arrive .7s cubic-bezier(.65, 0, .35, 1) .35s backwards, arrived 3s ease-in .35s backwards; }
+@keyframes arrive { from { grid-template-rows: 0fr; opacity: 0; } }
+@keyframes arrived { 0%, 50% { background: var(--accent-soft); } }
+
+/* The calendars of Analytics fill week by week once they are on the screen. */
+.heat i { transition: background-color .8s ease; animation: cell .35s ease-out calc(var(--c) * 15ms) backwards; }
+.heat.wait i { animation-play-state: paused; }
+@keyframes cell { from { opacity: .15; transform: scale(.5); } }
+
+@media (prefers-reduced-motion: reduce) {
+  .bar > span, .daylog .bar-v span, .added, .today-dial .reached .arc, .ring.reached, .cal .c, .swap, .arrival.new, .heat i { transition: none; animation: none; }
+}
