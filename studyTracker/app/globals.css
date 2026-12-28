@@ -334,26 +334,6 @@ html[data-fly] .shell { position: fixed; inset: 0; overflow: hidden; transform-o
 .gate-caption { position: absolute; top: 10px; left: 50%; transform: translateX(-50%); z-index: 2; background: #1d1d1b; color: #f6e3c8; font-family: var(--mono); font-size: 12px; padding: 4px 10px; border-radius: 4px; white-space: nowrap; }
 
 /* What's new */
-.dialog.news { max-width: 600px; }
-.news-slide { display: flex; flex-direction: column; gap: 10px; align-items: flex-start; min-height: 300px; }
-.news-slide h3 { font-size: 15px; }
-.news-slide p { margin: 0; line-height: 1.55; color: var(--ink-2); }
-.news-planes { display: flex; gap: 6px; width: 100%; justify-content: center; background: #f1f0e4; border-radius: 6px; padding: 6px; }
-.news-planes canvas { width: 32%; height: auto; image-rendering: pixelated; }
-.news-icon { width: 100%; height: 130px; border-radius: 6px; background: #eef0f2; position: relative; overflow: hidden; }
-.news-icon::before, .news-icon::after { content: ""; position: absolute; }
-.news-transition::before { width: 46%; height: 70%; left: 4%; top: 15%; background: linear-gradient(135deg, #c9c4b4 0 30%, #b2b6bb 30%); border-radius: 4px; animation: news-out 3s ease-in-out infinite; }
-.news-transition::after { width: 46%; height: 70%; right: 4%; top: 15%; background: linear-gradient(135deg, #c9c4b4 0 30%, #b2b6bb 30%); border-radius: 4px; animation: news-in 3s ease-in-out infinite; }
-@keyframes news-out { 0%, 30% { transform: translateX(0) rotate(0); opacity: 1; } 70%, 100% { transform: translateX(-60%) rotate(-8deg); opacity: 0.2; } }
-@keyframes news-in { 0%, 30% { transform: translateX(60%) rotate(8deg); opacity: 0.2; } 70%, 100% { transform: translateX(0) rotate(0); opacity: 1; } }
-.news-arrive::before { width: 70px; height: 18px; top: 56px; background: #fff; border: 2px solid #1d1d1b; border-radius: 9px; animation: news-taxi 3s ease-out infinite; }
-.news-arrive::after { width: 44px; height: 6px; top: 62px; background: #1d1d1b; border-radius: 3px; animation: news-taxi-w 3s ease-out infinite; }
-@keyframes news-taxi { 0% { right: -80px; } 50%, 100% { right: 40%; } }
-@keyframes news-taxi-w { 0% { right: -66px; } 50%, 100% { right: calc(40% + 13px); } }
-.news-dots { display: flex; gap: 6px; }
-.news-dots button { width: 10px; height: 10px; border-radius: 50%; border: 2px solid var(--ink); background: transparent; padding: 0; cursor: pointer; }
-.news-dots button.on { background: var(--ink); }
-@media (prefers-reduced-motion: reduce) { .news-icon::before, .news-icon::after { animation: none; } }
 
 /* War mode (blocus): drab, military accents across the app */
 body.war { --accent: #5d6b3f; --accent-soft: #e4e6d2; --bg: #eeeee6; }
