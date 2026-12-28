@@ -143,7 +143,7 @@ export default function WeekDeparture({ departure, onClose }: { departure: Depar
           <div className="departure-stat" key={step} aria-live="polite">
             <Stat step={step} r={r} plane={plane} gate={gate} />
           </div>
-          <button ref={next} type="button" className="btn go departure-next" onClick={press} disabled={hurry || (step === NEW_GATE && moving)}>
+          <button ref={next} type="button" className="btn go departure-next" onClick={press} disabled={hurry}>
             {buttons(gate)[step]}
           </button>
         </div>

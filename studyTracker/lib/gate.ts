@@ -29,6 +29,7 @@
 import { liveryFor } from "@/config/airlines";
 import { branchStyle, type WarTag } from "./war";
 const hexRgb = (h: string): RGB => [parseInt(h.slice(1, 3), 16), parseInt(h.slice(3, 5), 16), parseInt(h.slice(5, 7), 16)];
+import { discsOf, moveAt, planTraffic, slots, touch, type Env, type Phase, type Pose, type Traffic, type Unit } from "./ground-traffic";
 import { drawStudyCar } from "./studying";
 import type { PlaneModel } from "@/config/plane-models";
 import {
@@ -84,17 +85,29 @@ export type GateScene = {
 };
 
 /**
- * Animations: "depart" (old plane pushed back, services drive away),
- * "waiting" (empty stand, services parked in the waiting area),
- * "arrive" (plane taxis in, services drive from the waiting area to it).
- * `u` runs 0 → 1. `rot` turns the camera around the satellite (radians).
- *
- * "swap" (a finished plane replaces the old one, see lib/gate-swap.ts): `u` says
- * where the services are, from the waiting area (0) to the plane (1); `dock`
- * how far the jet bridges are out (1 = on the doors); `away` that the plane is
- * not on the stand, so the film draws it itself.
+ * Where the ground vehicles are, `t` seconds into a phase (see lib/ground-traffic.ts):
+ *  - "clear": they leave the plane for their slots in the waiting area.
+ *  - "serve": they drive from the slots to the plane.
+ *  - "park": the stand is empty, they arrive by the service road and park.
+ * `taxi`: the plane rolls onto the stand first, during that many seconds (t < 0).
+ * `rot` turns the camera around the satellite (radians). `dock`: how far the jet
+ * bridges are out (1 = on the doors). `away`: the plane is not on the stand (the
+ * film in lib/gate-swap.ts draws it itself, and its tug too).
  */
-export type GateAnim = { kind: "depart" | "waiting" | "arrive" | "swap"; u: number; rot?: number; dock?: number; away?: boolean };
+export type GateAnim = { phase: Phase; t: number; taxi?: number; rot?: number; dock?: number; away?: boolean; tug?: boolean };
+
+/** Everybody parked in the waiting area of an empty stand. */
+export const PARKED: GateAnim = { phase: "park", t: 1e6 };
+
+/** Seconds the plane takes to roll onto its stand. */
+const TAXI_IN = 3;
+/** A plane arrives and the services drive to it: the picture at `t` seconds. */
+export function arriving(scene: GateScene, t: number): GateAnim {
+  return { phase: "serve", t: t < TAXI_IN ? t - TAXI_IN : (t - TAXI_IN) * serveRate(scene), taxi: TAXI_IN, dock: Math.max(0, Math.min(1, (t - TAXI_IN - 0.3) / 1.5)) };
+}
+/** The vehicles take 12 seconds at most: a full stand goes a little faster. */
+const serveRate = (scene: GateScene) => Math.max(1, trafficSeconds(scene, "serve") / 12);
+export const arrivingSeconds = (scene: GateScene) => TAXI_IN + trafficSeconds(scene, "serve") / serveRate(scene);
 
 /** Default canvas size; the dashboard sizes the canvas to its box (one canvas pixel per CSS pixel). */
 export const GATE_W = 800;
@@ -279,8 +292,8 @@ function dolly(s: Iso, x: number, y: number, ang: number, seed: string) {
   pr(s, f.rect(-0.4, 0, -0.03, 0.03), 0.26, 0.3, CHASSIS);
 }
 
-/** Belt loader: foot at (x, y), the belt rising along `ang` to the hold door at height `top`. */
-function beltLoader(s: Iso, x: number, y: number, ang: number, top: number, t: number, len = 3) {
+/** Belt loader: foot at (x, y), the belt rising along `ang` to the hold door at height `top`. No bags on it without `t`. */
+function beltLoader(s: Iso, x: number, y: number, ang: number, top: number, t: number | null, len = 3) {
   const f = frame(x, y, ang);
   wheels(s, f, [0.5, len - 0.6], 0.38);
   pr(s, f.rect(0.25, len - 0.25, -0.42, 0.42), 0.2, 0.55, GSE_W);
@@ -290,7 +303,7 @@ function beltLoader(s: Iso, x: number, y: number, ang: number, top: number, t: n
   const zAt = (a: number) => lerp(z0, top, (a - 0.1) / (len - 0.1));
   pr(s, f.rect(len - 0.9, len - 0.8, -0.28, 0.28), 0.55, zAt(len - 0.85) - 0.05, CHASSIS);
   box3(s, f.rect(0.1, len, -0.32, 0.32), [z0 - 0.1, top - 0.1, top - 0.1, z0 - 0.1], [z0, top, top, z0], [64, 68, 76]);
-  for (let i = 0; i < 4; i++) {
+  for (let i = 0; t !== null && i < 4; i++) {
     const p = (((hash(`belt${i}`) + t * 0.22) % 1) + 1) % 1;
     const a = 0.3 + p * (len - 0.6);
     pr(s, f.rect(a - 0.16, a + 0.16, -0.18, 0.18), zAt(a), zAt(a) + 0.24, BAGS[i % BAGS.length]);
@@ -348,15 +361,16 @@ function tanker(s: Iso, x: number, y: number, ang: number, scale = 1) {
 }
 
 /** Hydrant dispenser (widebodies): a low truck with a lifting platform under the wing. */
-function dispenser(s: Iso, x: number, y: number, ang: number) {
+function dispenser(s: Iso, x: number, y: number, ang: number, up = 1) {
   const f = frame(x, y, ang);
   wheels(s, f, [0.45, 2.5], 0.5);
   pr(s, f.rect(0, 3, -0.55, 0.55), 0.22, 0.55, [214, 60, 48]);
   pr(s, f.rect(0, 0.9, -0.55, 0.55), 0.55, 1.25, GSE_W);
   pr(s, f.rect(0.02, 0.34, -0.5, 0.5), 0.8, 1.18, CABGLASS);
-  pr(s, f.rect(1.6, 1.7, -0.1, 0.1), 0.55, 1.15, CHASSIS);
-  pr(s, f.rect(1.3, 2.8, -0.5, 0.5), 1.15, 1.22, GSE_Y);
-  for (const b of [-0.48, 0.48]) pr(s, f.rect(1.3, 2.8, b - 0.03, b + 0.03), 1.22, 1.55, GSE_Y);
+  const z = lerp(0.62, 1.15, up);
+  pr(s, f.rect(1.6, 1.7, -0.1, 0.1), 0.55, z, CHASSIS);
+  pr(s, f.rect(1.3, 2.8, -0.5, 0.5), z, z + 0.07, GSE_Y);
+  for (const b of [-0.48, 0.48]) pr(s, f.rect(1.3, 2.8, b - 0.03, b + 0.03), z + 0.07, z + 0.4, GSE_Y);
 }
 
 /** Thin hose or cable between two points (drawn as small blocks). */
@@ -371,10 +385,11 @@ function hose(s: Iso, a: [number, number, number], b: [number, number, number], 
   }
 }
 
+const stairsLength = (top: number, motor: boolean) => (motor ? Math.max(2.2, top * 1.25) : Math.max(0.6, top * 0.9));
+
 /** Mobile airstairs: bottom at (x, y), rising along `ang` to a platform at height `top`. */
-function stairs(s: Iso, x: number, y: number, ang: number, top: number, motor = true) {
+function stairs(s: Iso, x: number, y: number, ang: number, top: number, motor = true, len = stairsLength(top, motor)) {
   const f = frame(x, y, ang);
-  const len = motor ? Math.max(2.2, top * 1.25) : Math.max(0.6, top * 0.9);
   const base = motor ? 0.5 : 0.05;
   if (motor) {
     wheels(s, f, [0.4, len], 0.42);
@@ -430,7 +445,7 @@ function serviceVan(s: Iso, x: number, y: number, ang: number, tank: RGB) {
 /* ---------- Layout ---------- */
 
 /** Depth of the equipment waiting area along the right edge of the stand. */
-const WAIT_D = 4.2;
+const WAIT_D = 5.6;
 
 export function layout(m: PlaneModel | null, tier: number) {
   const L = m?.length ?? 12;
@@ -441,8 +456,8 @@ export function layout(m: PlaneModel | null, tier: number) {
   const XF = 6; // facade, at the plane's axis
   const road: [number, number] = [XF + 2.3, XF + 4.5];
   const XN = road[1] + (tier >= 4 ? 3.4 : 2.8); // nose (room for the tug)
-  const x1 = XN + L + 2.6;
-  // Extra room on the right for the equipment waiting area (new-week transition).
+  const x1 = XN + L + 3.8; // room behind the tail for the vehicles that go around it
+  // Extra room on the right for the equipment waiting area.
   const starboard = Math.max(span + 1.8, fw + 9) + WAIT_D;
   const port = nb ? Math.max(span + 2.2, fw + 6.5 + 1.9 * nb) : Math.max(span + 4.2, fw + 7);
   const YP = starboard;
@@ -455,8 +470,425 @@ export function layout(m: PlaneModel | null, tier: number) {
 const sideCache = new Map<string, { front: boolean; over: PlanePart[] }>();
 const partCache = new Map<string, HTMLCanvasElement>();
 let maskCanvas: HTMLCanvasElement | null = null;
-const freeCache = new Map<string, boolean>();
 const planeCache = new Map<string, { canvas: HTMLCanvasElement; texts: ReturnType<typeof textQueueSlice> }>();
+
+/**
+ * Is a box around the plane (a0..a1 along it, b0..b1 across, up to h) in front
+ * of the plane or behind it? See `place` in drawGate.
+ */
+function sideOf(m: PlaneModel, a0: number, a1: number, b0: number, b1: number, h: number) {
+  const key = `${m.id}|${a0.toFixed(2)}|${a1.toFixed(2)}|${b0.toFixed(2)}|${b1.toFixed(2)}|${h.toFixed(2)}`;
+  let side = sideCache.get(key);
+  if (!side) {
+    const pts: [number, number, number][] = [];
+    for (let i = 0; i <= 2; i++) for (let j = 0; j <= 3; j++) for (let q = 1; q <= 3; q++) pts.push([a0 + ((a1 - a0) * i) / 2, b0 + ((b1 - b0) * j) / 3, (h * q) / 3]);
+    side = look(m, pts, 0.15);
+    sideCache.set(key, side);
+  }
+  return side;
+}
+
+/** Same for a vehicle on the move, at any angle (its place is rounded, to look only once). */
+function sideAt(m: PlaneModel, [a, b, ang]: [number, number, number], len: number, w: number, h: number) {
+  const r = (v: number, n: number) => Math.round(v * n) / n;
+  const [qa, qb, qg] = [r(a, 3), r(b, 3), r(ang, 6)];
+  const key = `~${m.id}|${qa}|${qb}|${qg}|${len}|${w}|${h}`;
+  let side = sideCache.get(key);
+  if (!side) {
+    const pts: [number, number, number][] = [];
+    const [c, s] = [Math.cos(qg), Math.sin(qg)];
+    for (const i of [-0.5, 0, 0.5]) for (const j of [-0.5, 0.5]) for (const z of [0.3, h * 0.6, h]) pts.push([qa + c * i * len - s * j * w, qb + s * i * len + c * j * w, z]);
+    side = look(m, pts, 0.24);
+    if (sideCache.size > 6000) sideCache.clear();
+    sideCache.set(key, side);
+  }
+  return side;
+}
+
+/** The service road along the terminals, from y0 to y1. */
+export function drawRoad(s: Iso, road: [number, number], y0: number, y1: number) {
+  const strip = (a: number, b: number, c: number, d: number, z: number, col: RGB) => s.flat([[a, c], [b, c], [b, d], [a, d]], z, col);
+  strip(road[0], road[1], y0, y1, 0.025, ROAD);
+  for (const x of [road[0] + 0.08, road[1] - 0.12]) strip(x, x + 0.05, y0, y1, 0.03, PAINT_W);
+  const mid = (road[0] + road[1]) / 2;
+  for (let y = y0 + 0.5; y < y1 - 0.5; y += 1.4) strip(mid - 0.03, mid + 0.03, y, y + 0.7, 0.03, PAINT_W);
+}
+
+/** Follow the view ray through each point: what is in front of it, and what is behind? */
+function look(m: PlaneModel, pts: [number, number, number][], step: number) {
+  const geo = planeGeom(m);
+  let hidden = 0;
+  let hides = 0;
+  const over = new Set<PlanePart>();
+  for (const [a, b, z] of pts) {
+    for (let d = step; d < 12; d += step) {
+      const part = planeHitPart(m, a + d, b + d, z + d, geo);
+      if (part) {
+        hidden++;
+        over.add(part);
+        break;
+      }
+    }
+    for (let d = step; d < 12 && z - d > 0; d += step) {
+      if (planeHit(m, a - d, b - d, z - d, geo)) {
+        hides++;
+        break;
+      }
+    }
+  }
+  // Something that covers part of the plane is drawn after it; the plane
+  // parts that in turn cover it (a tailplane, a wing) are put back on top.
+  return hides > 0 ? { front: true, over: [...over] } : { front: hidden === 0, over: [] };
+}
+
+/** Floor of the passenger level in the terminal. */
+const GLASS_Z0 = 1.8;
+
+/* ---------- Jet bridges ---------- */
+
+type Bridge = { yr: number; xr: number; floor: number; door: { a: number; sill: number }; upper: boolean };
+function bridgesOf(m: PlaneModel | null, tier: number): Bridge[] {
+  const { nb, YP, XN, fw } = layout(m, tier);
+  if (!m || !nb) return [];
+  const doors = planeDoors(m);
+  const list = [doors.main[0], ...(nb >= 2 ? [doors.main[1] ?? doors.rear] : []), ...(nb >= 3 ? [doors.upper[0] ?? doors.rear] : [])];
+  return list.map((d, i) => ({ yr: YP + fw + 4.6 + 1.9 * i, xr: XN + d.a - 1.3, floor: d.deck === "upper" ? 4.3 : GLASS_Z0 + 0.1, door: d, upper: d.deck === "upper" }));
+}
+/** The cab at the end of a bridge. Off the door, the tunnel pulls back towards the rotunda. */
+function cabOf(b: Bridge, m: PlaneModel, lay: ReturnType<typeof layout>, dock: number) {
+  const wAt = bodyProfile(m).w(b.door.a) * (b.upper ? 0.78 : 1);
+  const cabY0 = lay.YP + wAt + 0.28 + (1 - dock) * Math.min(2.2, b.yr - lay.YP - wAt - 2.6);
+  const cabY1 = cabY0 + 1.5;
+  return { wAt, cabY0, cabY1, cx: lay.XN + b.door.a - (1 - dock) * 0.2, cy: (cabY0 + cabY1) / 2 };
+}
+/** Columns under the fixed corridor; none on the service road. */
+function columnsOf(x0: number, xr: number, road: [number, number]) {
+  const out: number[] = [];
+  for (let x = x0 + 2.2; x < xr - 0.8; x += 3) if (x < road[0] - 0.3 || x > road[1] + 0.8) out.push(x);
+  return out;
+}
+
+/* ---------- Equipment: every vehicle of a stand ---------- */
+
+/** Seconds a loader, a belt or a flight of stairs takes to go up or down. */
+const LIFT = 0.9;
+
+/**
+ * One thing that drives. `unit` is its place at the plane; `car` says which
+ * trailer of the unit it is. `side`: behind the plane, in front of it, or a box
+ * to find out (see `place`). `draw` gets how far it is raised (`up`, 0 to 1);
+ * hoses and cables are only there at 1.
+ */
+type Item = {
+  unit: Unit;
+  car?: number;
+  side: "back" | "front" | [number, number, number, number, number];
+  draw: (s: Iso, p: Pose, up: number, t: number) => void;
+};
+const placeOf = (it: Item): Pose => {
+  const { unit: u, car } = it;
+  const d = car === undefined ? 0 : u.cars![car];
+  return { x: u.x + Math.cos(u.ang) * d, y: u.y + Math.sin(u.ang) * d, ang: u.ang };
+};
+
+const equipmentCache = new Map<string, Item[]>();
+function equipment(m: PlaneModel, tier: number, seed: string): Item[] {
+  const key = `${m.id}|${tier}|${seed}`;
+  let list = equipmentCache.get(key);
+  if (!list) {
+    if (equipmentCache.size > 40) equipmentCache.clear();
+    list = makeEquipment(m, tier, seed);
+    equipmentCache.set(key, list);
+  }
+  return list;
+}
+
+function makeEquipment(m: PlaneModel, tier: number, seed: string): Item[] {
+  const { L, span, fw, XN, YP } = layout(m, tier);
+  const doors = planeDoors(m);
+  const geo = planeGeom(m);
+  const prof = bodyProfile(m);
+  const pz = planeZ(m);
+  const mil = !!m.military;
+  const big = tier >= 4;
+  const holdZ = pz + m.height * 0.18;
+  const P = (a: number, b: number): P2 => [XN + a, YP + b];
+  const LE = geo.LE;
+  const out: Item[] = [];
+  const add = (id: string, side: Item["side"], a: number, b: number, ang: number, [len, w, h]: [number, number, number], draw: Item["draw"], more: Partial<Unit> = {}) => {
+    const [x, y] = P(a, b);
+    const unit: Unit = { id, x, y, ang, len, w, h, ...more };
+    out.push({ unit, side, draw });
+    return unit;
+  };
+  /** Is the box free of the plane (no wing, tail or engine inside it)? */
+  const free = (a0: number, a1: number, b0: number, b1: number, h: number) => {
+    for (let a = a0; a <= a1; a += 0.25) for (let b = b0; b <= b1; b += 0.25) for (let z = 0.2; z <= h; z += 0.25) if (planeHit(m, a, b, z, geo)) return false;
+    return true;
+  };
+
+  // Tug in front of the nose, ready for push-back (tier 2 and up), with its tow bar.
+  if (tier >= 2)
+    add("tug", "back", -0.5, 0, Math.PI, big ? [3, 1.9, 1.6] : [2.2, 1.4, 1.35], (s, p, up) => {
+      pushTug(s, p.x, p.y, p.ang, big);
+      if (up >= 1) pr(s, frame(XN, YP, 0).rect(-0.55, prof.nose * 0.7, -0.04, 0.04), 0.3, 0.36, CHASSIS);
+    }, { turn: 1.1 }); // steers with all its wheels
+  // Ground power on the right of the nose.
+  if (tier >= 1)
+    add("gpu", "back", 0.2, -fw - 1.7, 0, [1.25, 0.84, 0.85], (s, p, up) => {
+      gpu(s, p.x, p.y, p.ang);
+      if (up >= 1) hose(s, [p.x + 0.6, p.y + 0.4, 0.6], [...P(prof.nose * 0.6, -fw * 0.4), pz + 0.2] as [number, number, number], [30, 30, 34], 0.04);
+    });
+  // Fuel: right wing, ahead of the leading edge (and the left wing too on widebodies).
+  if (tier >= 4) {
+    // A dispenser under the left wing, outside the engines, the cab towards the wingtip.
+    for (const side of [1]) {
+      let b = fw + span * 0.42;
+      const at = () => LE(b + 1.2) + 0.7;
+      while (b < span - 1.5 && !free(at() - 0.65, at() + 0.65, ...(side < 0 ? [-b - 3.1, -b] : [b, b + 3.1]) as [number, number], 1.4)) b += 0.2;
+      const a = at();
+      // Under the left wing: drawn before the plane so the wing and engines cover it.
+      add(side < 0 ? "fuel" : "fuel2", "back", a, side * (b + 3), (-side * Math.PI) / 2, [3, 1.1, 1.3], (s, p, up) => {
+        dispenser(s, p.x, p.y, p.ang, up);
+        if (up >= 1) hose(s, [...P(a, side * (b + 1)), 1.3] as [number, number, number], [...P(a + 0.2, side * (b + 0.7)), pz + m.height * 0.12] as [number, number, number], [34, 34, 38], 0.05);
+      });
+    }
+  }
+  {
+    const b = -(fw + (tier >= 4 ? Math.max(span * 0.5, 5.1) : span * 0.5));
+    const len = tier >= 4 ? 3 : tier === 0 ? 1.6 : 4.3 * (tier <= 1 ? 0.7 : 1);
+    const [w, h] = tier >= 4 ? [1.1, 1.3] : tier === 0 ? [0.8, 0.8] : [1.16, 1.5];
+    let a1 = LE(b) - 0.4;
+    while (a1 > len - 2 && !free(a1 - len, a1, b - w / 2 - 0.1, b + w / 2 + 0.1, h)) a1 -= 0.2;
+    add(
+      "fuel",
+      "back",
+      a1 - len,
+      b,
+      0,
+      [len, w, h],
+      (s, p, up) => {
+        if (tier === 0) {
+          const f = frame(p.x, p.y, p.ang);
+          wheels(s, f, [0.4, 1.2], 0.36, 0.16);
+          pr(s, f.rect(0, 1.6, -0.4, 0.4), 0.18, 0.3, CHASSIS);
+          pr(s, f.rect(0.2, 1.5, -0.34, 0.34), 0.3, 0.8, [214, 60, 48]);
+        } else if (tier >= 4) dispenser(s, p.x, p.y, p.ang, up);
+        else tanker(s, p.x, p.y, p.ang, tier <= 1 ? 0.7 : 1);
+        if (up >= 1) hose(s, [...P(a1 - 0.3, b), tier >= 4 ? 1.3 : 0.8] as [number, number, number], [...P(LE(b) + 0.6, b + 0.4), pz + m.height * 0.12] as [number, number, number], [34, 34, 38], 0.05);
+      },
+      { hand: tier === 0 },
+    );
+  }
+  // Baggage: belt loaders and carts (small planes), container loaders and dollies (widebodies).
+  // Cargo doors on the right side, where the real types have them.
+  const fwdHold = doors.cargo.fwd;
+  const aftHold = doors.cargo.aft;
+  if (tier >= 2 && !mil) {
+    const belt = (z: number, dt: number): Item["draw"] => (s, p, up, t) => beltLoader(s, p.x, p.y, p.ang, lerp(0.95, z, up), up >= 1 ? t + dt : null);
+    // The front loader leaves room for the catering truck at the first door.
+    const beside = big ? Math.max(fwdHold, doors.main[0].a + 1.7) : fwdHold;
+    const front = beside === fwdHold || free(beside - 1.1, beside + 1.1, -fw - 5, -fw - 0.25, 1.4) ? beside : fwdHold;
+    (tier === 2 ? [aftHold] : [front, aftHold]).forEach((hold, i) => {
+      // A little to the side when an engine is too close to drive past.
+      const a = hold + (big ? ([0, -0.1, -0.2, -0.3, -0.4, 0.1, 0.2, 0.3].find((d) => free(hold + d - 1.05, hold + d + 1.05, -fw - 5, -fw - 0.6, 1.4)) ?? 0) : 0);
+      if (big) add(`loader${i}`, "back", a, -fw - 4.3, Math.PI / 2, [4.3, tier >= 5 ? 1.85 : 1.7, 1.4], (s, p, up) => kLoader(s, p.x, p.y, p.ang, lerp(1, holdZ + 0.15, up), `${seed}k${i}`));
+      else add(`loader${i}`, "back", a, -fw - 3.1, Math.PI / 2, [3, 0.86, 1.2], belt(holdZ + 0.2, 0));
+    });
+    if (tier === 4 && Math.abs(doors.rear.a - aftHold - 2.2) > 1.2 && free(aftHold + 1.6, aftHold + 2.8, -fw - 3.4, -fw - 0.2, holdZ + 0.6)) add("belt", "back", aftHold + 2.2, -fw - 3.1, Math.PI / 2, [3, 0.86, 1.2], belt(holdZ + 0.2, 0.5));
+    // A baggage train next to the rear hold.
+    const cars: number[] = [];
+    for (let i = 0; i < (tier === 2 ? 2 : 3); i++) {
+      const d = 1.9 + i * (big ? 2.1 : 1.9);
+      if (aftHold - 1.6 + d + 1.7 < L + 2) cars.push(d);
+    }
+    // Far enough out to pass the engines.
+    let out1 = fw + (big ? 6.6 : 5.4);
+    while (out1 < fw + 9 && !free(aftHold - 5, aftHold + 6, -out1 - 0.8, -out1 + 0.8, 1.4)) out1 += 0.2;
+    const train = add("train", "back", aftHold - 1.6, -out1, 0, [1.85, big ? 1.24 : 0.92, 1.4], (s, p) => tractor(s, p.x, p.y, p.ang), { cars });
+    cars.forEach((_, i) => out.push({ unit: train, car: i, side: "back", draw: (s, p) => (big ? dolly(s, p.x, p.y, p.ang, `${seed}d${i}`) : cart(s, p.x, p.y, p.ang, `${seed}c${i}`, i % 2 === 1)) }));
+  }
+  // Catering at the right doors (box lifted to the door sill).
+  if (tier >= 3 && !mil) {
+    const front = { a: doors.main[0].a, z: doors.main[0].sill };
+    const spots = [{ a: doors.rear.a, z: doors.rear.sill }];
+    if (big) spots.push({ ...front });
+    if (tier >= 5 && doors.upper[0]) spots.push({ a: doors.rear.a - 1.7, z: doors.upper[0].sill });
+    // A truck only goes where its box can reach the door without touching an
+    // engine or the tailplane; otherwise it serves the front door instead.
+    const ok = (a: number, z: number) => free(a - 0.6, a + 0.6, -fw - 4.8, -fw - 0.25, z + 0.3);
+    const good = spots.map((sp) => (ok(sp.a, sp.z) ? sp : front));
+    good
+      .filter((sp, i) => good.findIndex((q) => q.a === sp.a && q.z === sp.z) === i)
+      .forEach((sp, i) => add(`catering${i}`, "back", sp.a, -fw - 4.35, Math.PI / 2, [4.25, 1.24, 1.85], (s, p, up) => catering(s, p.x, p.y, p.ang, lerp(0.8, sp.z, up), i % 2 ? [200, 70, 60] : [60, 110, 170])));
+    // Toilet service at the back.
+    add("toilet", "back", Math.max(L - 0.2, doors.rear.a + 3.5), -fw - 1.2, Math.PI, [2.6, 0.96, 1.2], (s, p) => serviceVan(s, p.x, p.y, p.ang, [70, 120, 190]));
+  }
+  if (tier >= 4 && !mil) add("water", [L - 0.4, L + 1.2, fw - 0.6, fw + 0.9, 1.6], L + 0.4, fw + 0.3, Math.PI / 2, [2.6, 0.96, 1.2], (s, p) => serviceVan(s, p.x, p.y, p.ang, [226, 230, 236]));
+
+  // Stairs and ladders on the left side, at the real boarding point.
+  const airstairs = (id: string, d: { a: number; sill: number }) => {
+    const len = stairsLength(d.sill, true);
+    add(id, [d.a - 0.5, d.a + 0.5, fw + 0.3, fw + 1.2 + len, d.sill + 0.6], d.a, fw + 0.62 + len, -Math.PI / 2, [len + 0.6, 0.96, Math.min(1.35, d.sill) + 0.5], (s, p, up) => stairs(s, p.x, p.y, p.ang, lerp(Math.min(1.35, d.sill), d.sill, up), true, len));
+  };
+  if (mil) {
+    const d = doors.boarding;
+    if (m.canopy || m.fighter) {
+      // Crew ladder hooked on the cockpit side.
+      const len = Math.max(0.8, d.sill * 0.55);
+      let la = d.a; // ahead of the wing
+      while (la > d.a - 0.9 && !free(la - 0.5, la + 0.5, fw + 0.45, fw + 2.6, 0.9)) la -= 0.1;
+      add("ladder", [la - 0.4, la + 0.4, fw, fw + 0.4 + len, d.sill + 0.2], la, fw + 0.15 + len, -Math.PI / 2, [stairsLength(d.sill, false), 0.86, 0.9], (s, p) => stairs(s, p.x, p.y, p.ang, d.sill, false), { hand: true });
+    } else airstairs("stairs0", d);
+    if (m.ramp) {
+      // A forklift bringing a pallet to the rear ramp.
+      const fa = prof.t0 + prof.tailT * 0.1 + Math.max(1.6, prof.tailT * 0.55) + 1.6;
+      add("forklift", [fa - 0.8, fa + 0.8, fw + 0.3, fw + 1.4, 1.4], fa, fw + 0.8, Math.PI, [1.1, 0.8, 1.3], (s, p) => {
+        const f = frame(p.x, p.y, p.ang);
+        wheels(s, f, [0.2, 0.9], 0.3, 0.14);
+        pr(s, f.rect(0, 1.1, -0.36, 0.36), 0.2, 0.62, GSE_Y);
+        pr(s, f.rect(0.5, 1.0, -0.3, 0.3), 0.62, 1.2, CABGLASS);
+        pr(s, f.rect(-0.08, 0, -0.36, 0.36), 0.1, 1.3, CHASSIS);
+        pr(s, f.rect(-0.9, -0.1, -0.4, 0.4), 0.35, 0.45, [140, 112, 70]);
+        pr(s, f.rect(-0.85, -0.15, -0.36, 0.36), 0.45, 0.95, [86, 96, 60]);
+      });
+    }
+    if (m.fighter) {
+      // Munitions trailer and a fire extinguisher by the wing.
+      const ma = geo.TE(fw + 1) + 0.6;
+      add("munitions", [ma - 0.2, ma + 1.8, fw + 1.1, fw + 2.1, 0.8], ma, fw + 1.6, 0, [1.7, 0.86, 0.5], (s, p) => {
+        const f = frame(p.x, p.y, p.ang);
+        wheels(s, f, [0.3, 1.4], 0.4, 0.12);
+        pr(s, f.rect(0, 1.7, -0.4, 0.4), 0.16, 0.24, GSE_W);
+        for (const db of [-0.2, 0.2]) {
+          pr(s, f.rect(0.15, 1.5, db - 0.12, db + 0.12), 0.24, 0.48, [92, 98, 90]);
+          pr(s, f.rect(1.5, 1.62, db - 0.06, db + 0.06), 0.3, 0.42, [70, 72, 70]);
+        }
+      }, { hand: true });
+      add("extinguisher", [-1, -0.6, fw + 1, fw + 1.4, 0.9], -0.8, fw + 1.2, 0, [0.3, 0.3, 0.8], (s, p) => pr(s, frame(p.x, p.y, p.ang).rect(-0.14, 0.14, -0.14, 0.14), 0, 0.8, [200, 50, 40]), { hand: true });
+    }
+  } else if (tier === 0) {
+    const d = doors.boarding;
+    const high = m.wing.mount === "high";
+    // High wing (Cub style): a small step stool at the cabin door under the wing.
+    // Low wing: step up on the wing walk at the trailing edge of the root.
+    const sa = high ? d.a : geo.TE(fw + 0.4) + 0.35;
+    const top = high ? d.sill * 0.8 : geo.wingZ(fw + 0.4) + 0.05;
+    const sb = fw + (high ? 0.35 : 0.3);
+    const len = stairsLength(top, false);
+    add("step", [sa - 0.4, sa + 0.4, sb, sb + 1.2, top + 0.1], sa, sb + len, -Math.PI / 2, [len, 0.86, 0.8], (s, p) => stairs(s, p.x, p.y, p.ang, top, false), { hand: true });
+    const ca = high ? d.a + 1.3 : sa + 1.1;
+    add("trolley", [ca - 0.2, ca + 1.5, fw + 1.5, fw + 2.3, 0.6], ca, fw + 1.9, 0, [1.3, 0.7, 0.6], (s, p) => {
+      const f = frame(p.x, p.y, p.ang);
+      wheels(s, f, [0.2, 0.9], 0.3, 0.12);
+      pr(s, f.rect(0, 1.1, -0.32, 0.32), 0.2, 0.26, [120, 124, 132]);
+      pr(s, f.rect(0.1, 0.5, -0.25, 0.1), 0.26, 0.56, BAGS[0]);
+      pr(s, f.rect(0.55, 1.0, -0.2, 0.25), 0.26, 0.48, BAGS[1]);
+      pr(s, f.rect(1.1, 1.5, -0.03, 0.03), 0.22, 0.26, CHASSIS);
+    }, { hand: true });
+  } else if (tier <= 2) {
+    // Turboprops board at the rear (clear of the propellers); regional jets
+    // front and rear, except rear-engine jets, whose pods sit over the rear door.
+    const list = tier === 1 ? [doors.boarding] : m.engines.kind !== "rear-jet" ? [doors.main[0], doors.rear] : [doors.main[0]];
+    list.forEach((d, i) => airstairs(`stairs${i}`, d));
+    if (tier === 1) {
+      // Baggage train ahead of the front hold on the left (turboprop style), clear of the propeller.
+      const train = add("train", "front", -0.7, fw + 1.1, Math.PI / 2, [1.85, 0.9, 1.4], (s, p) => tractor(s, p.x, p.y, p.ang), { cars: [1.9] });
+      out.push({ unit: train, car: 0, side: "front", draw: (s, p) => cart(s, p.x, p.y, p.ang, `${seed}c`, true) });
+    }
+  }
+  // On a short plane the extra vehicles do not fit next to the others: leave them out.
+  const tight = (u: Unit) => u.id === "belt" || (u.id.startsWith("catering") && u.id !== "catering0");
+  const gone = new Set<Unit>();
+  // On a small nose the ground power moves forward, out of the way of the fuel truck.
+  const [power, fuel] = ["gpu", "fuel"].map((id) => out.find((i) => i.unit.id === id)?.unit);
+  for (let i = 0; power && fuel && i < 12 && touch(discsOf(power), discsOf(fuel), 0.1); i++) power.x -= 0.2;
+  for (const { unit: u } of out) if (tight(u) && out.some(({ unit: o }) => o !== u && !gone.has(o) && touch(discsOf(u), discsOf(o), 0.05))) gone.add(u);
+  return out.filter((i) => !gone.has(i.unit));
+}
+
+/* ---------- Traffic: the routes of all vehicles of a stand ---------- */
+
+type Stand = { units: Unit[]; home: Map<string, Pose>; env: (plane: boolean) => Env };
+/** The plane is felt at the corners of a small square around each point, so thin edges are not missed. */
+const NEAR = [[-0.1, -0.1], [0.1, -0.1], [-0.1, 0.1], [0.1, 0.1]];
+const standCache = new Map<string, Stand>();
+/** Vehicles, parking slots and obstacles of a stand. */
+export function standOf(m: PlaneModel, tier: number, war: boolean): Stand {
+  const key = `${m.id}|${tier}|${war}`;
+  const known = standCache.get(key);
+  if (known) return known;
+  const lay = layout(m, tier);
+  const { road, x1, y1, XF, XN, YP, L, fw } = lay;
+  const units = [...new Set(equipment(m, tier, "").map((i) => i.unit))];
+  const geo = planeGeom(m);
+  const R = 40;
+  // Solid things of the jet bridges, on the doors and pulled back: [x, y, half width, lowest height].
+  const solid: [number, number, number, number][] = [];
+  for (const b of bridgesOf(m, tier)) {
+    solid.push([b.xr, b.yr, 0.35, 0]);
+    const x0 = XF - (R - Math.sqrt(R * R - (b.yr - YP) ** 2)) - 0.2;
+    for (const x of columnsOf(x0, b.xr, road)) solid.push([x, b.yr, 0.3, 0]);
+    for (const dock of [0, 0.5, 1]) {
+      const { cx, cy, cabY0, cabY1 } = cabOf(b, m, lay, dock);
+      const dist = Math.hypot(cx - b.xr, cy - b.yr);
+      for (let d = 0.6; d <= dist; d += 0.3) solid.push([lerp(b.xr, cx, d / dist), lerp(b.yr, cy, d / dist), 0.7, lerp(b.floor, b.door.sill, d / dist) - 0.3]);
+      const wheel = Math.max(0.9, dist - 1.6) / dist;
+      solid.push([lerp(b.xr, cx, wheel), lerp(b.yr, cy, wheel), 0.85, 0]);
+      for (let y = cabY0; y <= cabY1; y += 0.4) solid.push([cx, y, 0.9, b.door.sill - 0.3]);
+      if (!b.upper) for (let i = 0; i < Math.max(4, Math.round(b.door.sill / 0.3)); i++) solid.push([cx + 0.55, cabY1 + i * 0.2, 0.26, 0]);
+    }
+  }
+  const edge = war ? 1 : 0.25; // sandbags
+  const env = (plane: boolean): Env => {
+    const seen = new Map<number, number>();
+    return {
+      x0: road[0] + 0.1,
+      y0: 0.25,
+      x1: x1 - edge,
+      y1: y1 - edge,
+      lane: road[1] - 0.25,
+      ceiling: (x, y) => {
+        const id = Math.round(x * 20) * 10000 + Math.round(y * 20);
+        let z = seen.get(id);
+        if (z === undefined) {
+          z = Infinity;
+          for (const [sx, sy, r, low] of solid) if (low < z && (x - sx) ** 2 + (y - sy) ** 2 < r * r) z = low;
+          // Nobody drives under the fuselage, even where there is room.
+          if (plane && x > XN - 0.35 && x < XN + L + 0.2 && Math.abs(y - YP) < fw * 0.85) z = 0;
+          if (plane) for (let q = 0.15; q < Math.min(z, 2.4); q += 0.15) if (NEAR.some(([a, b]) => planeHit(m, x - XN + a, y - YP + b, q, geo))) z = q;
+          seen.set(id, z);
+        }
+        return z;
+      },
+    };
+  };
+  const stand = { units, home: slots(units, { x0: road[1] + 0.8, x1: x1 - 0.9, y0: 0.75 }), env };
+  if (standCache.size > 60) standCache.clear();
+  standCache.set(key, stand);
+  return stand;
+}
+
+const trafficCache = new Map<string, Traffic>();
+/** The routes of a phase. They are worked out once per plane model. */
+export function trafficOf(scene: GateScene, phase: Phase): Traffic {
+  const m = getModel(scene.model!, 1);
+  const tier = gateTier(m, scene.tier);
+  const key = `${m.id}|${tier}|${!!scene.war}|${phase}`;
+  let tr = trafficCache.get(key);
+  if (!tr) {
+    const { units, home, env } = standOf(m, tier, !!scene.war);
+    // The tug stays at the nose when the stand is cleared: it pushes the plane back.
+    const tug = units.find((u) => u.id === "tug");
+    const still = phase === "clear" && tug ? discsOf(tug) : [];
+    tr = planTraffic(phase === "clear" ? units.filter((u) => u !== tug) : units, home, env(phase !== "park"), phase, still, phase === "clear" ? LIFT : 0);
+    if (phase === "serve") tr.time += LIFT;
+    trafficCache.set(key, tr);
+  }
+  return tr;
+}
+export const trafficSeconds = (scene: GateScene, phase: Phase) => (scene.model ? trafficOf(scene, phase).time : 0);
+
 
 /** Where a gate goes when two are drawn side by side (see renderGates). */
 type View = {
@@ -472,8 +904,8 @@ type View = {
   zoom?: number;
   /** The airport around the stand, drawn on the ground before everything else. */
   under?: (s: Iso) => void;
-  /** Drawn just before the plane on the stand. */
-  behind?: (s: Iso) => void;
+  /** Something else that drives on the stand (the film's tug), sorted between the vehicles. */
+  extra?: { x: number; y: number; draw: (s: Iso) => void } | null;
   /** What moves outside the stand, drawn last. */
   over?: (s: Iso) => void;
   /** Keep soft edges (while the airport around fades in). */
@@ -611,9 +1043,7 @@ export function drawGate(canvas: HTMLCanvasElement, scene: GateScene, t: number,
   for (let y = y0 + 2.5; y < y1 - 0.6; y += 2.5) s.flat([[sx0, y], [x1 - 0.5, y], [x1 - 0.5, y + 0.05], [sx0, y + 0.05]], 0.02, JOINT);
   for (let i = 0; i < 260; i++) s.px(hash(`gx${i}`) * x1, y0 + 0.6 + hash(`gy${i}`) * (y1 - 1.2), 0.03, 1, 1, i % 3 ? JOINT : [150, 155, 160]);
   // Service road along the terminal, under the bridges.
-  s.flat([[road[0], y0 + 0.5], [road[1], y0 + 0.5], [road[1], y1 - 0.5], [road[0], y1 - 0.5]], 0.025, ROAD);
-  for (const x of [road[0] + 0.08, road[1] - 0.12]) s.flat([[x, y0 + 0.5], [x + 0.05, y0 + 0.5], [x + 0.05, y1 - 0.5], [x, y1 - 0.5]], 0.03, PAINT_W);
-  for (let y = y0 + 1; y < y1 - 1; y += 1.4) s.flat([[(road[0] + road[1]) / 2 - 0.03, y], [(road[0] + road[1]) / 2 + 0.03, y], [(road[0] + road[1]) / 2 + 0.03, y + 0.7], [(road[0] + road[1]) / 2 - 0.03, y + 0.7]], 0.03, PAINT_W);
+  drawRoad(s, road, y0 + 0.5, y1 - 0.5);
   // Lead-in line, stop marks and the red equipment restraint line.
   s.flat([[XN + 0.6, YP - 0.06], [x1 - 0.5, YP - 0.06], [x1 - 0.5, YP + 0.06], [XN + 0.6, YP + 0.06]], 0.03, PAINT_Y);
   for (const [dx, w] of [[0.6, 0.9], [1.6, 0.6], [2.6, 0.6]] as P2[]) s.flat([[XN + dx, YP - w], [XN + dx + 0.1, YP - w], [XN + dx + 0.1, YP + w], [XN + dx, YP + w]], 0.03, PAINT_Y);
@@ -630,7 +1060,7 @@ export function drawGate(canvas: HTMLCanvasElement, scene: GateScene, t: number,
     const wy0 = y0 + 0.6;
     const wy1 = y0 + WAIT_D - 0.2;
     for (const [a0, b0, a1, b1] of [[wx0, wy0, wx1, wy0 + 0.06], [wx0, wy1 - 0.06, wx1, wy1], [wx0, wy0, wx0 + 0.06, wy1], [wx1 - 0.06, wy0, wx1, wy1]]) s.flat([[a0, b0], [a1, b0], [a1, b1], [a0, b1]], 0.03, PAINT_Y);
-    for (let x = wx0 + 2.6; x < wx1 - 0.5; x += 2.6) s.flat([[x, wy0], [x + 0.05, wy0], [x + 0.05, wy0 + 0.5], [x, wy0 + 0.5]], 0.03, PAINT_Y);
+    for (let x = wx0 + 1.9; x < wx1 - 0.5; x += 1.9) s.flat([[x, wy0], [x + 0.05, wy0], [x + 0.05, wy0 + 0.5], [x, wy0 + 0.5]], 0.03, PAINT_Y);
   }
   // Hatched zone where the bridge wheels drive.
   if (nb && m) {
@@ -680,7 +1110,6 @@ export function drawGate(canvas: HTMLCanvasElement, scene: GateScene, t: number,
     arc.push([fx(y), y]);
   }
   const foot = (dx: number): P2[] => [...arc.map(([x, y]) => [x + dx, y] as P2), [0, y1], [0, y0]];
-  const GLASS_Z0 = 1.8;
   const GLASS_Z1 = 5.0;
   s.prism(foot(0), 0, GLASS_Z0, C.term, C.termL, C.termR);
   s.prism(foot(0), GLASS_Z0, GLASS_Z1, C.glass, C.glassL, C.glassR);
@@ -761,7 +1190,7 @@ export function drawGate(canvas: HTMLCanvasElement, scene: GateScene, t: number,
   };
   const halfW = (text: string, gg: number) => ((textSize(text, gg).w + gg * 4) * zoom) / 2 / k;
   const zSign = (GLASS_Z1 + TERM_TOP) / 2;
-  const flightOn = !!m && scene.anim?.kind !== "waiting" && !scene.anim?.away;
+  const flightOn = !!m && scene.anim?.phase !== "park" && !scene.anim?.away;
   const vdgs = closed ? "CLOSED" : m && flightOn && m.military ? m.id.slice(2).toUpperCase().slice(0, 7) : m && flightOn ? m.id.replace("plus", "+").toUpperCase().slice(0, 7) : "WAIT";
   const gateText = war ? `STAND ${code}` : `GATE ${code}`;
   // On a narrow stand the signs move to the right, so they stay on the facade.
@@ -815,7 +1244,7 @@ export function drawGate(canvas: HTMLCanvasElement, scene: GateScene, t: number,
   /* ---- Objects: behind the plane, the plane, in front of it ---- */
   /** gse: vehicles (they move in the animations), person, cone, road (baggage train), fixed. */
   type Kind = "gse" | "tug" | "person" | "cone" | "road" | "fixed";
-  type Obj = { d: number; x: number; y: number; kind: Kind; draw: () => void; over?: PlanePart[]; box?: [number, number, number, number] };
+  type Obj = { d: number; x: number; y: number; kind: Kind; draw: () => void; over?: PlanePart[]; box?: [number, number, number, number]; item?: Item };
   const back: Obj[] = [];
   const front: Obj[] = [];
   let tag: Kind = "gse";
@@ -830,31 +1259,7 @@ export function drawGate(canvas: HTMLCanvasElement, scene: GateScene, t: number,
    */
   const place = (a0: number, a1: number, b0: number, b1: number, h: number, x: number, y: number, draw: () => void) => {
     if (!m || !geo) return add(front, x, y, draw);
-    const key = `${m.id}|${a0.toFixed(2)}|${a1.toFixed(2)}|${b0.toFixed(2)}|${b1.toFixed(2)}|${h.toFixed(2)}`;
-    let side = sideCache.get(key);
-    if (side === undefined) {
-      let hidden = 0;
-      let hides = 0;
-      const over = new Set<PlanePart>();
-      for (let i = 0; i <= 2; i++)
-        for (let j = 0; j <= 3; j++)
-          for (let q = 1; q <= 3; q++) {
-            const a = a0 + ((a1 - a0) * i) / 2;
-            const b = b0 + ((b1 - b0) * j) / 3;
-            const z = (h * q) / 3;
-            for (let d = 0.15; d < 12; d += 0.15) {
-              const part = planeHitPart(m, a + d, b + d, z + d, geo);
-              if (part) { hidden++; over.add(part); break; }
-            }
-            for (let d = 0.15; d < 12 && z - d > 0; d += 0.15) {
-              if (planeHit(m, a - d, b - d, z - d, geo)) { hides++; break; }
-            }
-          }
-      // Something that covers part of the plane is drawn after it; the plane
-      // parts that in turn cover it (a tailplane, a wing) are put back on top.
-      side = hides > 0 ? { front: true, over: [...over] } : { front: hidden === 0, over: [] };
-      sideCache.set(key, side);
-    }
+    const side = sideOf(m, a0, a1, b0, b1, h);
     if (side.front && side.over.length) {
       // Screen box of the object, to limit the overlay work to it.
       const xs: number[] = [];
@@ -870,225 +1275,38 @@ export function drawGate(canvas: HTMLCanvasElement, scene: GateScene, t: number,
     } else if (side.front) add(front, x, y, draw);
     else add(back, x, y, draw);
   };
-  /** Is the box free of the plane (no wing, tail or engine inside it)? */
-  const free = (a0: number, a1: number, b0: number, b1: number, h: number) => {
-    if (!m || !geo) return true;
-    const key = `free|${m.id}|${a0.toFixed(2)}|${a1.toFixed(2)}|${b0.toFixed(2)}|${b1.toFixed(2)}|${h.toFixed(2)}`;
-    const c = freeCache.get(key);
-    if (c !== undefined) return c;
-    const r = freeTest(a0, a1, b0, b1, h);
-    freeCache.set(key, r);
-    return r;
-  };
-  const freeTest = (a0: number, a1: number, b0: number, b1: number, h: number) => {
-    if (!m || !geo) return true;
-    for (let a = a0; a <= a1; a += 0.25) for (let b = b0; b <= b1; b += 0.25) for (let z = 0.2; z <= h; z += 0.25) if (planeHit(m, a, b, z, geo)) return false;
-    return true;
-  };
-
   // Jet bridges: a fixed glass corridor from the terminal to a rotunda, then a
   // telescopic tunnel on a wheeled drive column that swings to the door.
-  type Bridge = { yr: number; xr: number; floor: number; door: { a: number; sill: number }; upper: boolean };
-  const bridges: Bridge[] = [];
-  if (m && doors && nb) {
-    const list = [doors.main[0], ...(nb >= 2 ? [doors.main[1] ?? doors.rear] : []), ...(nb >= 3 ? [doors.upper[0] ?? doors.rear] : [])];
-    list.forEach((d, i) =>
-      bridges.push({ yr: YP + fw + 4.6 + 1.9 * i, xr: XN + d.a - 1.3, floor: d.deck === "upper" ? 4.3 : GLASS_Z0 + 0.1, door: d, upper: d.deck === "upper" }),
-    );
-  }
+  const bridges = bridgesOf(m, tier);
   if (m && doors && prof) {
-    const big = tier >= 4;
-    const sillMain = doors.main[0].sill;
-    const stripe = lv ? mix([60, 110, 170], [60, 110, 170], 0) : [60, 110, 170];
-    const holdZ = pz + m.height * 0.18;
-
-    // Tug in front of the nose, ready for push-back (tier 2 and up), with its tow bar.
-    if (tier >= 2) {
-      const tl = big ? 3 : 2.2;
-      tag = "tug";
-      add(back, XN - 0.6 - tl / 2, YP, () => {
-        pushTug(s, XN - 0.5, YP, Math.PI, big);
-        pr(s, pf.rect(-0.55, prof.nose * 0.7, -0.04, 0.04), 0.3, 0.36, CHASSIS);
-      });
-      tag = "gse";
+    const { fwd: fwdHold, aft: aftHold } = doors.cargo;
+    // The vehicles, at their places around the plane.
+    for (const it of equipment(m, tier, scene.seed)) {
+      const p = placeOf(it);
+      const draw = () => it.draw(s, p, 1, t);
+      const kind = it.unit.id === "tug" ? "tug" : "gse";
+      tag = kind;
+      if (it.side === "back") add(back, p.x, p.y, draw);
+      else if (it.side === "front") add(front, p.x, p.y, draw);
+      else place(...it.side, p.x, p.y, draw);
+      const list = back[back.length - 1]?.draw === draw ? back : front;
+      list[list.length - 1].item = it;
     }
-    // Ground power on the right of the nose.
-    if (tier >= 1) {
-      const [gx, gy] = P(0.2, -fw - 1.7);
-      add(back, gx, gy, () => {
-        gpu(s, gx, gy, 0);
-        hose(s, [gx + 0.6, gy + 0.4, 0.6], [...P(prof.nose * 0.6, -fw * 0.4), pz + 0.2] as [number, number, number], [30, 30, 34], 0.04);
+    if (mil && m.ramp) {
+      // Rear ramp lowered under the upswept tail (up while the vehicles drive).
+      tag = "cone";
+      const ra0 = prof.t0 + prof.tailT * 0.1;
+      const rl = Math.max(1.6, prof.tailT * 0.55);
+      const rw = fw * 0.7;
+      const [rx, ry] = P(ra0 + rl, 0);
+      place(ra0, ra0 + rl + 0.3, -rw, rw, pz + 0.2, rx, ry, () => {
+        box3(s, pf.rect(ra0, ra0 + rl, -rw, rw), [pz + 0.02, 0.02, 0.02, pz + 0.02], [pz + 0.12, 0.1, 0.1, pz + 0.12], [118, 124, 100]);
+        for (let q = 1; q < 6; q++) {
+          const aq = ra0 + (rl * q) / 6;
+          const zq = pz * (1 - q / 6) + 0.11;
+          pr(s, pf.rect(aq - 0.03, aq + 0.03, -rw + 0.1, rw - 0.1), zq, zq + 0.03, [90, 94, 78]);
+        }
       });
-    }
-    // Fuel: right wing, ahead of the leading edge (and the left wing too on widebodies).
-    if (tier >= 0) {
-      const b = -(fw + span * 0.5);
-      const a1 = LE(b) - (tier >= 4 ? 0.6 : 0.4);
-      const [x, y] = P(a1 - (tier >= 4 ? 3 : tier === 0 ? 1.6 : 4.3 * (tier <= 1 ? 0.7 : 1)), b);
-      add(back, x, y, () => {
-        if (tier >= 4) dispenser(s, x, y, 0);
-        else if (tier === 0) {
-          const f = frame(x, y, 0);
-          wheels(s, f, [0.4, 1.2], 0.36, 0.16);
-          pr(s, f.rect(0, 1.6, -0.4, 0.4), 0.18, 0.3, CHASSIS);
-          pr(s, f.rect(0.2, 1.5, -0.34, 0.34), 0.3, 0.8, [214, 60, 48]);
-        } else tanker(s, x, y, 0, tier <= 1 ? 0.7 : 1);
-        hose(s, [...P(a1 - 0.3, b), tier >= 4 ? 1.3 : 0.8] as [number, number, number], [...P(LE(b) + 0.6, b + 0.4), pz + m.height * 0.12] as [number, number, number], [34, 34, 38], 0.05);
-      });
-    }
-    if (tier >= 4) {
-      const b = fw + span * 0.5;
-      const a1 = LE(b) - 0.6;
-      const [x, y] = P(a1 - 3, b);
-      // Under the wing: drawn before the plane so the wing and engines cover it.
-      add(back, x, y, () => {
-        dispenser(s, x, y, 0);
-        hose(s, [...P(a1 - 0.4, b), 1.3] as [number, number, number], [...P(LE(b) + 0.6, b - 0.3), pz + m.height * 0.12] as [number, number, number], [34, 34, 38], 0.05);
-      });
-    }
-    // Baggage: belt loaders and carts (small planes), container loaders and dollies (widebodies).
-    // Cargo doors on the right side, where the real types have them.
-    const fwdHold = doors.cargo.fwd;
-    const aftHold = doors.cargo.aft;
-    if (tier >= 2 && !mil) {
-      const holds = tier === 2 ? [aftHold] : [fwdHold, aftHold];
-      holds.forEach((a, i) => {
-        const [x, y] = P(a, -fw - (big ? 4.3 : 3.1));
-        add(back, x, y, () => (big ? kLoader(s, x, y, Math.PI / 2, holdZ + 0.15, `${scene.seed}k${i}`) : beltLoader(s, x, y, Math.PI / 2, holdZ + 0.2, t)));
-      });
-      if (tier === 4 && free(aftHold + 1.6, aftHold + 2.8, -fw - 3.4, -fw - 0.2, holdZ + 0.6)) {
-        const [x, y] = P(aftHold + 2.2, -fw - 3.1);
-        add(back, x, y, () => beltLoader(s, x, y, Math.PI / 2, holdZ + 0.2, t + 0.5));
-      }
-      // A parked train next to the rear hold.
-      const n = tier === 2 ? 2 : tier === 3 ? 3 : 3;
-      const tb = -fw - (big ? 6.2 : 4.8);
-      let a = aftHold - 1.6;
-      const [tx, ty] = P(a, tb);
-      add(back, tx, ty, () => tractor(s, tx, ty, 0));
-      a += 1.9;
-      for (let i = 0; i < n; i++) {
-        const [cx, cy] = P(a, tb);
-        if (a + 1.7 < L + 2) add(back, cx, cy, () => (big ? dolly(s, cx, cy, 0, `${scene.seed}d${i}`) : cart(s, cx, cy, 0, `${scene.seed}c${i}`, i % 2 === 1)));
-        a += big ? 2.1 : 1.9;
-      }
-    }
-    // Catering at the right doors (box lifted to the door sill).
-    if (tier >= 3 && !mil) {
-      const spots = [{ a: doors.rear.a, z: doors.rear.sill }];
-      if (big) spots.push({ a: doors.main[0].a, z: sillMain });
-      if (tier >= 5 && doors.upper[0]) spots.push({ a: doors.rear.a - 1.7, z: doors.upper[0].sill });
-      // A truck only goes where its box can reach the door without touching an
-      // engine or the tailplane; otherwise it serves the front door instead.
-      const ok = (a: number, z: number) => free(a - 0.6, a + 0.6, -fw - 4.8, -fw - 0.25, z + 0.3);
-      for (const sp of spots) if (!ok(sp.a, sp.z)) { sp.a = doors.main[0].a; sp.z = sillMain; }
-      spots.filter((sp, i) => spots.findIndex((q) => q.a === sp.a && q.z === sp.z) === i).forEach((sp, i) => {
-        const [x, y] = P(sp.a, -fw - 4.35);
-        add(back, x, y, () => catering(s, x, y, Math.PI / 2, sp.z, i % 2 ? [200, 70, 60] : stripe as RGB));
-      });
-      // Toilet service at the back.
-      const [lx, ly] = P(L - 0.2, -fw - 1.2);
-      add(back, lx, ly, () => serviceVan(s, lx, ly, Math.PI, [70, 120, 190]));
-    }
-    if (tier >= 4 && !mil) {
-      const [wx, wy] = P(L + 0.4, fw + 0.3);
-      place(L - 0.4, L + 1.2, fw - 0.6, fw + 0.9, 1.6, wx, wy, () => serviceVan(s, wx, wy, Math.PI * 0.5, [226, 230, 236]));
-    }
-
-    // Stairs and ladders on the left side, at the real boarding point.
-    if (mil) {
-      const d = doors.boarding;
-      if (m.canopy || m.fighter) {
-        // Crew ladder hooked on the cockpit side.
-        const len = Math.max(0.8, d.sill * 0.55);
-        const [x, y] = P(d.a, fw + 0.15 + len);
-        place(d.a - 0.4, d.a + 0.4, fw, fw + 0.4 + len, d.sill + 0.2, x, y, () => stairs(s, x, y, -Math.PI / 2, d.sill, false));
-      } else {
-        const len = Math.max(2.2, d.sill * 1.25);
-        const [x, y] = P(d.a, fw + 0.62 + len);
-        place(d.a - 0.5, d.a + 0.5, fw + 0.3, fw + 1.2 + len, d.sill + 0.6, x, y, () => stairs(s, x, y, -Math.PI / 2, d.sill, true));
-      }
-      if (m.ramp) {
-        // Rear ramp lowered under the upswept tail, a forklift bringing a pallet.
-        const ra0 = prof.t0 + prof.tailT * 0.1;
-        const rl = Math.max(1.6, prof.tailT * 0.55);
-        const rw = fw * 0.7;
-        const [rx, ry] = P(ra0 + rl, 0);
-        place(ra0, ra0 + rl + 0.3, -rw, rw, pz + 0.2, rx, ry, () => {
-          box3(s, pf.rect(ra0, ra0 + rl, -rw, rw), [pz + 0.02, 0.02, 0.02, pz + 0.02], [pz + 0.12, 0.1, 0.1, pz + 0.12], [118, 124, 100]);
-          for (let q = 1; q < 6; q++) {
-            const aq = ra0 + (rl * q) / 6;
-            const zq = pz * (1 - q / 6) + 0.11;
-            pr(s, pf.rect(aq - 0.03, aq + 0.03, -rw + 0.1, rw - 0.1), zq, zq + 0.03, [90, 94, 78]);
-          }
-        });
-        const fa = ra0 + rl + 1.6;
-        const [fxp, fyp] = P(fa, fw + 0.8);
-        place(fa - 0.8, fa + 0.8, fw + 0.3, fw + 1.4, 1.4, fxp, fyp, () => {
-          const f = frame(fxp, fyp, Math.PI);
-          wheels(s, f, [0.2, 0.9], 0.3, 0.14);
-          pr(s, f.rect(0, 1.1, -0.36, 0.36), 0.2, 0.62, GSE_Y);
-          pr(s, f.rect(0.5, 1.0, -0.3, 0.3), 0.62, 1.2, CABGLASS);
-          pr(s, f.rect(-0.08, 0, -0.36, 0.36), 0.1, 1.3, CHASSIS);
-          pr(s, f.rect(-0.9, -0.1, -0.4, 0.4), 0.35, 0.45, [140, 112, 70]);
-          pr(s, f.rect(-0.85, -0.15, -0.36, 0.36), 0.45, 0.95, [86, 96, 60]);
-        });
-      }
-      if (m.fighter) {
-        // Munitions trailer and a fire extinguisher by the wing.
-        const ma = geo!.TE(fw + 1) + 0.6;
-        const [mx, my] = P(ma, fw + 1.6);
-        place(ma - 0.2, ma + 1.8, fw + 1.1, fw + 2.1, 0.8, mx, my, () => {
-          const f = frame(mx, my, 0);
-          wheels(s, f, [0.3, 1.4], 0.4, 0.12);
-          pr(s, f.rect(0, 1.7, -0.4, 0.4), 0.16, 0.24, GSE_W);
-          for (const db of [-0.2, 0.2]) {
-            pr(s, f.rect(0.15, 1.5, db - 0.12, db + 0.12), 0.24, 0.48, [92, 98, 90]);
-            pr(s, f.rect(1.5, 1.62, db - 0.06, db + 0.06), 0.3, 0.42, [70, 72, 70]);
-          }
-        });
-        const [ex, ey] = P(-0.8, fw + 1.2);
-        place(-1, -0.6, fw + 1, fw + 1.4, 0.9, ex, ey, () => {
-          pr(s, [[ex - 0.14, ey - 0.14], [ex + 0.14, ey - 0.14], [ex + 0.14, ey + 0.14], [ex - 0.14, ey + 0.14]], 0, 0.8, [200, 50, 40]);
-        });
-      }
-    } else if (tier === 0) {
-      const d = doors.boarding;
-      const high = m.wing.mount === "high";
-      // High wing (Cub style): a small step stool at the cabin door under the wing.
-      // Low wing: step up on the wing walk at the trailing edge of the root.
-      const sa = high ? d.a : geo!.TE(fw + 0.4) + 0.35;
-      const top = high ? d.sill * 0.8 : geo!.wingZ(fw + 0.4) + 0.05;
-      const sb = fw + (high ? 0.35 : 0.3);
-      const [x, y] = P(sa, sb + Math.max(0.6, top * 0.9));
-      place(sa - 0.4, sa + 0.4, sb, sb + 1.2, top + 0.1, x, y, () => stairs(s, x, y, -Math.PI / 2, top, false));
-      const ca = high ? d.a + 1.3 : sa + 1.1;
-      const [cx, cy] = P(ca, fw + 1.9);
-      place(ca - 0.2, ca + 1.5, fw + 1.5, fw + 2.3, 0.6, cx, cy, () => {
-        const f = frame(cx, cy, 0);
-        wheels(s, f, [0.2, 0.9], 0.3, 0.12);
-        pr(s, f.rect(0, 1.1, -0.32, 0.32), 0.2, 0.26, [120, 124, 132]);
-        pr(s, f.rect(0.1, 0.5, -0.25, 0.1), 0.26, 0.56, BAGS[0]);
-        pr(s, f.rect(0.55, 1.0, -0.2, 0.25), 0.26, 0.48, BAGS[1]);
-        pr(s, f.rect(1.1, 1.5, -0.03, 0.03), 0.22, 0.26, CHASSIS);
-      });
-    } else if (tier <= 2) {
-      // Turboprops board at the rear (clear of the propellers); regional jets
-      // front and rear, except rear-engine jets, whose pods sit over the rear door.
-      const rearOk = m.engines.kind !== "rear-jet";
-      const list = tier === 1 ? [doors.boarding] : rearOk ? [doors.main[0], doors.rear] : [doors.main[0]];
-      for (const d of list) {
-        const len = Math.max(2.2, d.sill * 1.25);
-        const [x, y] = P(d.a, fw + 0.62 + len);
-        place(d.a - 0.5, d.a + 0.5, fw + 0.3, fw + 1.2 + len, d.sill + 0.6, x, y, () => stairs(s, x, y, -Math.PI / 2, d.sill, true));
-      }
-      if (tier === 1) {
-        // Baggage cart at the front hold on the left (turboprop style), ahead of the propeller.
-        const [tx, ty] = P(-1.6, fw + 1.5);
-        add(front, tx, ty, () => tractor(s, tx, ty, 0));
-        const [cx, cy] = P(0.3, fw + 1.5);
-        place(0, 2.0, fw + 1.1, fw + 1.9, 0.8, cx, cy, () => cart(s, cx, cy, 0, `${scene.seed}c`, true));
-      }
     }
     // Cones at the wingtips, the nose and the tail once the plane is big enough.
     tag = "cone";
@@ -1137,17 +1355,19 @@ export function drawGate(canvas: HTMLCanvasElement, scene: GateScene, t: number,
   // Baggage train driving along the service road (regional and up).
   if (tier >= 2 || tier < 0) {
     const span2 = y1 - y0 + 8;
-    const lane = road[0] + 0.55;
+    const lane = road[0] + 0.3;
     const head = y0 - 2 + ((((t * 1.3) % span2) + span2) % span2);
     const cars = tier >= 4 ? 3 : 2;
     const items: { y: number; kind: number }[] = [{ y: head, kind: 0 }];
-    for (let i = 0; i < cars; i++) items.push({ y: head - 1.95 - i * (tier >= 4 ? 2.1 : 1.9), kind: 1 });
-    for (const it of items) {
-      if (it.y < y0 + 0.6 || it.y > y1 - 2.2) continue;
+    for (let i = 0; i < cars; i++) items.push({ y: head - 1.95 - i * (tier >= 4 ? 2.1 : 1.9), kind: i + 1 });
+    // In the film the road goes on past the stand: the same train again, before and after.
+    const film = !!view?.under;
+    for (const it of film ? [-1, 0, 1].flatMap((n) => items.map((q) => ({ ...q, y: q.y + n * span2 }))) : items) {
+      if (!film && (it.y < y0 + 0.6 || it.y > y1 - 2.2)) continue;
       add(back, lane, it.y + 1, () => {
         if (it.kind === 0) tractor(s, lane, it.y + 1.45, -Math.PI / 2, GSE_W);
-        else if (tier >= 4) dolly(s, lane, it.y + 1.7, -Math.PI / 2, `road${Math.round(it.y * 10)}`);
-        else cart(s, lane, it.y + 1.5, -Math.PI / 2, `road${Math.round(it.y)}`, true);
+        else if (tier >= 4) dolly(s, lane, it.y + 1.7, -Math.PI / 2, `road${it.kind}`);
+        else cart(s, lane, it.y + 1.5, -Math.PI / 2, `road${it.kind}`, true);
       });
     }
   }
@@ -1183,79 +1403,15 @@ export function drawGate(canvas: HTMLCanvasElement, scene: GateScene, t: number,
     }
   }
 
-  /* ---- Animations: where each vehicle is now ---- */
+  /* ---- Animations: the plane, and where each vehicle is now ---- */
   const ease = (x: number) => (x <= 0 ? 0 : x >= 1 ? 1 : x * x * (3 - 2 * x));
   const clamp01 = (x: number) => Math.max(0, Math.min(1, x));
-  const gseList = [...back, ...front].filter((o) => o.kind === "gse" || o.kind === "tug");
-  gseList.sort((a, b) => a.x - b.x || a.y - b.y);
-  const cols = Math.max(3, Math.floor((x1 - road[1] - 1.6) / 2.6));
-  /** Parking slot of a vehicle in the waiting area (two rows along the right edge). */
-  const slotOf = (o: Obj): P2 => {
-    const i = gseList.indexOf(o);
-    const col = i % cols;
-    const row = Math.floor(i / cols);
-    return [road[1] + 1.7 + col * 2.6, y0 + 1.4 + row * 1.9];
-  };
-  const laneX = (road[0] + road[1]) / 2;
-  // Plane position: pushed back and taxiing away (depart), taxiing in (arrive).
   let pn: P2 = [XN, YP];
-  let pang = 0;
-  let planeOn = !!(m && lv);
-  if (anim?.kind === "waiting" || anim?.away) planeOn = false;
-  if (anim?.kind === "depart") {
-    const pb = ease(clamp01((anim.u - 0.1) / 0.3));
-    const tb = clamp01((anim.u - 0.4) / 0.4);
-    // Turns toward the viewer and taxis out over the front edge of the stand.
-    pang = (-Math.PI / 2) * ease(Math.min(1, tb * 1.8));
-    pn = [XN + 6 * pb + 2 * ease(Math.min(1, tb * 1.8)), YP + 45 * tb * tb];
-  }
-  if (anim?.kind === "arrive") {
-    const e = ease(clamp01(anim.u / 0.45));
+  const planeOn = !!(m && lv) && anim?.phase !== "park" && !anim?.away;
+  if (anim?.taxi && anim.t < 0) {
+    const e = 1 + Math.max(-1, anim.t / anim.taxi);
     pn = [XN + 34 * (1 - e) * (1 - e), YP];
   }
-  const motion = (o: Obj): { dx: number; dy: number; hide: boolean } => {
-    const still = { dx: 0, dy: 0, hide: false };
-    if (!anim) return still;
-    if (o.kind === "road") return still;
-    if (anim.kind === "swap") {
-      if (o.kind === "fixed") return still;
-      if (o.kind === "person") return { ...still, hide: anim.u < 0.99 };
-      if (o.kind === "cone") return { ...still, hide: anim.u < 0.9 };
-      // The film moves its own tug.
-      if (o.kind === "tug") return { ...still, hide: true };
-      const i = gseList.indexOf(o);
-      const [sx, sy] = slotOf(o);
-      // One after the other: out of the waiting area, then along the plane.
-      const tt = clamp01((anim.u * (0.5 + 0.04 * gseList.length) - 0.04 * i) / 0.5);
-      if (tt < 0.5) return { dx: sx - o.x, dy: (sy - o.y) * (1 - ease(tt / 0.5)), hide: false };
-      return { dx: (sx - o.x) * (1 - ease((tt - 0.5) / 0.5)), dy: 0, hide: false };
-    }
-    if (o.kind === "fixed") return { ...still, hide: anim.kind !== "waiting" ? false : false };
-    if (o.kind === "person") return { ...still, hide: !(anim.kind === "arrive" && anim.u > 0.92) };
-    if (o.kind === "cone") return { ...still, hide: anim.kind === "waiting" || (anim.kind === "depart" && anim.u > 0.08) || (anim.kind === "arrive" && anim.u < 0.85) };
-    const i = gseList.indexOf(o);
-    const [sx, sy] = slotOf(o);
-    const toSlot: P2 = [sx - o.x, sy - o.y];
-    if (anim.kind === "waiting") {
-      // Driving in from the previous gate (+y side), then parking in the waiting area.
-      const tt = ease(clamp01((anim.u - 0.35 - 0.035 * i) / 0.45));
-      return { dx: toSlot[0], dy: toSlot[1] + 40 * (1 - tt), hide: false };
-    }
-    if (anim.kind === "depart") {
-      if (o.kind === "tug" && anim.u < 0.4) return { dx: pn[0] - XN, dy: 0, hide: false };
-      const t0 = o.kind === "tug" ? 0.4 : 0.03 + 0.035 * i;
-      const tt = clamp01((anim.u - t0) / 0.4);
-      // To the service road first, then along it towards the next gate (-y).
-      const toLane = laneX - o.x;
-      if (tt < 0.35) return { dx: toLane * ease(tt / 0.35), dy: 0, hide: false };
-      return { dx: toLane, dy: -55 * Math.pow((tt - 0.35) / 0.65, 1.6), hide: false };
-    }
-    // arrive: from the waiting area to the plane, once it has stopped.
-    const tt = clamp01((anim.u - 0.42 - 0.03 * i) / 0.38);
-    if (tt <= 0) return { dx: toSlot[0], dy: toSlot[1], hide: false };
-    if (tt < 0.5) return { dx: toSlot[0], dy: toSlot[1] * (1 - ease(tt / 0.5)), hide: false };
-    return { dx: toSlot[0] * (1 - ease((tt - 0.5) / 0.5)), dy: 0, hide: false };
-  };
   /** Moving things stay inside the diorama: clip to the tile and the air above it. */
   const clipTile = (fn: () => void) => {
     const H = 14;
@@ -1271,49 +1427,108 @@ export function drawGate(canvas: HTMLCanvasElement, scene: GateScene, t: number,
       ctx.restore();
     }
   };
-  /** Draw an object where it is now (moved by the animation). */
-  const drawAt = (o: Obj, after?: (o: Obj) => void) => {
-    const mv = motion(o);
-    if (mv.hide) return;
-    if (!mv.dx && !mv.dy) {
-      o.draw();
-      after?.(o);
-      return;
-    }
-    // Off the stand (driving away behind the terminal side): gone. The air above the
-    // tile would otherwise show it floating over the back corner.
-    const nx = o.x + mv.dx, ny = o.y + mv.dy;
-    if (nx < -0.3 || nx > x1 + 0.3 || ny < y0 - 0.3 || ny > y1 + 0.3) return;
-    const [rx, ry] = s.dir(mv.dx, mv.dy);
-    const main = s;
-    clipTile(() => {
-      s = main.like(ctx, main.ox + (rx - ry) * k, main.oy + ((rx + ry) / 2) * k);
-      try {
-        o.draw();
-      } finally {
-        s = main;
+  /** Drawn after the jet bridges: vehicles that pass on the viewer's side of them. */
+  const last: Obj[] = [];
+  if (anim) {
+    const film = !!view?.under;
+    const { phase, t: at } = anim;
+    const traffic = m && at < 1e5 ? trafficOf(scene, phase) : null;
+    const home = m ? standOf(m, tier, !!war).home : null;
+    const done = !!traffic && (phase === "serve" ? at >= traffic.time : phase === "clear" && at <= 0);
+    const all = [...back.map((o) => ({ ...o, behind: true })), ...front.map((o) => ({ ...o, behind: false }))];
+    back.length = front.length = 0;
+    const reach = bridges.length ? { x: Math.max(...bridges.map((b) => XN + b.door.a)) + 1.6, y: Math.max(...bridges.map((b) => b.yr)) + 0.8 } : null;
+    const put = (o: Obj & { behind: boolean }) => (planeOn && !o.behind ? front : back).push(o);
+    for (const o of all) {
+      if (o.kind === "road") {
+        // The road belongs to the vehicles of this stand while they come and go.
+        if (phase === "park" && (!traffic || at >= traffic.time)) put(o);
+      } else if (o.kind === "fixed") put(o);
+      else if (o.kind === "person" || o.kind === "cone") {
+        // The crew steps back and the cones are taken away while vehicles drive.
+        if (done) put(o);
+      } else if (m && home && o.item) {
+        const { unit, car } = o.item;
+        if (unit.id === "tug" && anim.tug === false) continue;
+        const move = traffic?.moves.find((q) => q.unit.id === unit.id);
+        let pose: Pose;
+        let up = 0;
+        if (phase === "park") {
+          const slot = home.get(unit.id);
+          if (!slot) continue; // trains stay away until there is a plane
+          pose = move ? moveAt(move, at).pose : slot;
+          if (traffic && !move && at < traffic.time) continue;
+        } else {
+          if (!move) {
+            if (done) put(o);
+            continue;
+          }
+          const now = moveAt(move, at);
+          const arrived = phase === "serve" ? at - move.start - move.time : -at;
+          if (phase === "serve" ? now.state === "after" : now.state === "before") {
+            // At its place: loaders, belts and stairs go up when it has come, and down before it leaves.
+            up = phase === "serve" ? ease(clamp01(arrived / LIFT)) : 1 - ease(clamp01(at / LIFT));
+            const it = o.item;
+            const rest = placeOf(it);
+            put({ ...o, draw: () => it.draw(s, rest, up, t) });
+            continue;
+          }
+          pose = car === undefined ? now.pose : now.cars[car];
+        }
+        const len = car === undefined ? unit.len : 1.7;
+        const c = Math.cos(pose.ang);
+        const q = Math.sin(pose.ang);
+        const [mx, my] = [pose.x + (c * len) / 2, pose.y + (q * len) / 2];
+        // Off the stand: gone (in the film the road goes on).
+        if (!film && (mx < 0 || mx > x1 || my < y0 || my > y1 + len)) continue;
+        const it = o.item;
+        const moved: Obj = {
+          d: mx + my,
+          x: mx,
+          y: my,
+          kind: o.kind,
+          draw: () => {
+            it.draw(s, pose, 0, t);
+            if (unit.hand) drawPerson(s, pose.x + c * (len + 0.35), pose.y + q * (len + 0.35), 0, VEST[0], move && moveAt(move, at).state === "driving" ? frameNo : 0, ps);
+          },
+        };
+        const show = film ? moved : { ...moved, draw: () => clipTile(moved.draw) };
+        // In front of the jet bridges, seen from the viewer?
+        const ex = (Math.abs(c) * len + Math.abs(q) * unit.w) / 2;
+        const ey = (Math.abs(q) * len + Math.abs(c) * unit.w) / 2;
+        const over = reach && (mx - ex > reach.x || my - ey > reach.y);
+        if (!planeOn) {
+          (over ? last : back).push(show);
+          continue;
+        }
+        if (anim.taxi && at < 0) {
+          back.push(show);
+          continue;
+        }
+        const side = sideAt(m, [mx - XN, my - YP, pose.ang], len, unit.w, unit.h);
+        if (!side.front) back.push(show);
+        else {
+          const pts = [-1, 1].flatMap((e) => [-1, 1].flatMap((f2) => [0, unit.h + 0.6].map((z) => s.p(mx + e * (ex + 0.5), my + f2 * (ey + 0.5), z))));
+          const bx = Math.max(0, Math.floor(Math.min(...pts.map((p) => p[0]))));
+          const by = Math.max(0, Math.floor(Math.min(...pts.map((p) => p[1]))));
+          const box: Obj["box"] = [bx, by, Math.ceil(Math.max(...pts.map((p) => p[0]))) - bx, Math.ceil(Math.max(...pts.map((p) => p[1]))) - by];
+          (over ? last : front).push({ ...show, over: side.over.length ? side.over : undefined, box });
+        }
       }
-    });
-  };
-  const depthNow = (o: Obj) => {
-    const mv = motion(o);
-    return o.d + mv.dx + mv.dy;
-  };
-  const moving = !!anim && anim.kind !== "waiting" ? true : !!anim;
-  if (!planeOn || moving) {
-    // No plane (or it is moving): one painter's list for everything.
-    const all = planeOn ? back : [...back, ...front];
-    all.sort((a, b) => depthNow(a) - depthNow(b)).forEach((o) => drawAt(o));
-  } else back.sort((a, b) => a.d - b.d).forEach((o) => o.draw());
+    }
+  }
+  const extra = view?.extra;
+  if (extra) back.push({ d: extra.x + extra.y, x: extra.x, y: extra.y, kind: "gse", draw: () => (view?.under ? extra.draw(s) : clipTile(() => extra.draw(s))) });
+  // No plane on the stand: one painter's list for everything.
+  if (!planeOn) back.push(...front.splice(0));
+  back.sort((a, b) => a.d - b.d).forEach((o) => o.draw());
 
-  view?.behind?.(s);
   const planeKey = m ? `${m.id}|${scene.seed}|${GATE_W}|${k.toFixed(4)}|${ox.toFixed(2)}|${oy.toFixed(2)}|${s.rot.toFixed(3)}|${paint?.branch ?? ""}` : "";
-  if (planeOn && m && lv && (anim?.kind === "depart" || anim?.kind === "arrive")) {
-    const off = pn[1] > y1 + L + 8 || pn[0] > x1 + L + 8;
-    if (!off)
+  if (planeOn && m && lv && pn[0] > XN) {
+    if (pn[0] < x1 + 1)
       clipTile(() => {
-        drawPlaneShadow(s, pn[0], pn[1], pang, m, 0.7);
-        withOutline(s, planeBox(pn[0], pn[1], m), (l) => drawPlane(l, pn[0], pn[1], pang, m, { livery: lv, noText: true }));
+        drawPlaneShadow(s, pn[0], pn[1], 0, m, 0.7);
+        withOutline(s, planeBox(pn[0], pn[1], m), (l) => drawPlane(l, pn[0], pn[1], 0, m, { livery: lv, noText: true }));
       });
   } else if (planeOn && m && lv) {
     drawPlaneShadow(s, XN, YP, 0, m, 0.7);
@@ -1372,30 +1587,22 @@ export function drawGate(canvas: HTMLCanvasElement, scene: GateScene, t: number,
     mc.restore();
     ctx.drawImage(maskCanvas, bx, by, bw, bh, bx, by, bw, bh);
   };
-  if (planeOn && !moving)
-    front.sort((a, b) => a.d - b.d).forEach((o) => {
-      o.draw();
-      overlay(o);
-    });
-  else if (planeOn) front.sort((a, b) => depthNow(a) - depthNow(b)).forEach((o) => drawAt(o));
+  front.sort((a, b) => a.d - b.d).forEach((o) => {
+    o.draw();
+    overlay(o);
+  });
 
   /* ---- Jet bridges: fixed corridor, rotunda, drive column, tunnel, cab, canopy ---- */
-  const dock = anim?.kind === "swap" ? (anim.dock ?? 1) : 1;
-  const docked = !anim || anim.kind === "swap" || (anim.kind === "depart" && anim.u < 0.1) || (anim.kind === "arrive" && anim.u > 0.47);
-  if (m && prof && docked) {
+  // An empty stand keeps them pulled back.
+  const dock = !anim ? 1 : anim.phase === "park" ? 0 : (anim.dock ?? 1);
+  if (m && prof) {
     for (const b of bridges) {
       const { xr, yr } = b;
       const fl = b.floor;
-      const a = b.door.a;
-      const wAt = prof.w(a) * (b.upper ? 0.78 : 1);
-      // Off the door, the tunnel pulls back towards the rotunda.
-      const cabY0 = YP + wAt + 0.28 + (1 - dock) * Math.min(2.2, yr - YP - wAt - 2.6);
-      const cabY1 = cabY0 + 1.5;
-      const cx = XN + a - (1 - dock) * 0.2;
-      const cy = (cabY0 + cabY1) / 2;
+      const { wAt, cabY0, cabY1, cx, cy } = cabOf(b, m, lay, dock);
       // Fixed corridor on columns, glass on the side facing the viewer, people walking inside.
       const x0 = fx(yr) - 0.2;
-      for (let x = x0 + 2.2; x < xr - 0.8; x += 3) pr(s, [[x - 0.22, yr - 0.22], [x + 0.22, yr - 0.22], [x + 0.22, yr + 0.22], [x - 0.22, yr + 0.22]], 0, fl - 0.15, [150, 156, 166]);
+      for (const x of columnsOf(x0, xr, road)) pr(s, [[x - 0.22, yr - 0.22], [x + 0.22, yr - 0.22], [x + 0.22, yr + 0.22], [x - 0.22, yr + 0.22]], 0, fl - 0.15, [150, 156, 166]);
       pr(s, [[x0, yr - 0.6], [xr, yr - 0.6], [xr, yr + 0.6], [x0, yr + 0.6]], fl - 0.15, fl + 1.35, BRIDGE);
       s.poly([[x0 + 0.3, yr + 0.61, fl + 0.3], [xr - 0.6, yr + 0.61, fl + 0.3], [xr - 0.6, yr + 0.61, fl + 1.1], [x0 + 0.3, yr + 0.61, fl + 1.1]], BRIDGE_GLASS);
       for (let i = 0; i < 5; i++) {
@@ -1450,6 +1657,11 @@ export function drawGate(canvas: HTMLCanvasElement, scene: GateScene, t: number,
       if (dock >= 1 && tier >= 4 && !b.upper) hose(s, [cx - 0.4, cabY1 - 0.4, cf - 0.3], [cx + 1.6, YP + prof.fw * 0.5, pz + 0.05], [236, 196, 60], 0.11);
     }
   }
+
+  last.sort((a, b) => a.d - b.d).forEach((o) => {
+    o.draw();
+    overlay(o);
+  });
 
   const zTop = m && prof ? pz + m.height * (m.hump || m.doubleDeck ? 1.35 : 1.05) : 1;
   // Its owner is studying: the follow-me car, once the plane is parked.

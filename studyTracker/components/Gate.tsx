@@ -1,24 +1,22 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
-import { renderGate, type GateScene } from "@/lib/gate";
+import { arriving, arrivingSeconds, renderGate, type GateScene } from "@/lib/gate";
 import { planSwap, renderSwap, swapCaption } from "@/lib/gate-swap";
 import { textScaleFor } from "@/lib/iso";
 
 /**
  * A one-off animation on the gate:
  *  - "arrive": the first session of the week is saved. The plane taxis in
- *    and the services drive from the waiting area to it (about 6 s).
+ *    and the services drive from the waiting area to it (up to 15 s).
  *  - "swap": a bigger plane is finished. The old one leaves for the runway and
  *    takes off, the new one lands and takes its place (see lib/gate-swap.ts).
  * The start of a new week has its own full-screen film: components/WeekDeparture.tsx.
  */
 export type GatePlay = { kind: "swap"; from: GateScene; to: GateScene; name: string } | { kind: "arrive"; to: GateScene };
 
-const ARRIVE = 6;
-
 /** Scene at time `t` (seconds) of a play, or null when it is over. */
 function frameOf(play: Exclude<GatePlay, { kind: "swap" }>, t: number): GateScene | null {
-  return t < ARRIVE ? { ...play.to, anim: { kind: "arrive", u: t / ARRIVE } } : null;
+  return t < arrivingSeconds(play.to) ? { ...play.to, anim: arriving(play.to, t) } : null;
 }
 
 /**
@@ -63,8 +61,9 @@ export default function Gate({ scene, alt, animate = false, maxWidth, play, onPl
     let raf = 0;
     let last = 0;
     let finished = false;
-    const t0 = performance.now();
     const film = pl?.kind === "swap" ? { plan: planSwap(pl.from, pl.to), name: pl.name } : null;
+    if (pl?.kind === "arrive") arrivingSeconds(pl.to); // works out the routes before the clock starts
+    const t0 = performance.now();
     let caption = "";
     const loop = (now: number) => {
       const t = (now - t0) / 1000;

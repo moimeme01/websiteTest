@@ -14,6 +14,17 @@ export type NewsSlide = {
 
 export const WHATS_NEW: { version: string; title: string; slides: NewsSlide[] }[] = [
   {
+    version: "3.6.0",
+    title: "Version 3.6: the ground crew learned to drive",
+    slides: [
+      {
+        title: "Real routes around the plane",
+        text: "Stairs, fuel trucks, loaders and baggage trains now steer, reverse and wait for each other. Nobody drives through the plane or the jet bridges any more.",
+        art: { kind: "icon", icon: "stairs" },
+      },
+    ],
+  },
+  {
     version: "3.5.0",
     title: "Version 3.5: a real departure every Monday",
     slides: [
