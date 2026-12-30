@@ -343,6 +343,9 @@ can stay on top of other apps in two ways, and the app takes the one the browser
 - Safari, and Chrome on Android: a floating video, opened with **Show widget**. On an iPhone or iPad this needs Safari itself, not
   the app opened from the Home Screen.
 
+In the small window, the land, the runways and the plane are layers that the browser moves by itself (`lib/widget-layers.ts`), so
+it stays smooth when the page is busy. The floating video is drawn 30 times a second.
+
 The page must stay open behind it. Firefox on Android has neither, and says so in Settings.
 
 ## Airlines and registrations
@@ -398,7 +401,7 @@ lib/friends-zone.ts  who shares the friends' zone, at which gate, and who lands 
 lib/zone-chat.ts     the tower radio of the zone (people-colors.ts: one colour per person)
 lib/voice.ts         voice messages: who may hear them, and erasing them (radio-voice.ts: the radio sound, in the browser; public/voice-recorder.js: reads the microphone)
 lib/journey.ts       the airports reached while studying
-lib/runway-widget.ts the picture of the timer widget
+lib/runway-widget.ts the picture of the timer widget (widget-layers.ts: how it moves in the small window)
 lib/zone-center.ts   the pavilions and the campfire, which grow with the people
 lib/zone.ts          the island of the zone (zone-scene.ts: its pictures, zone-traffic.ts: one plane at a time)
 lib/sun.ts           sunset and sunrise where the user is

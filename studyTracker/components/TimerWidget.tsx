@@ -2,7 +2,8 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { useTimer } from "./TimerProvider";
 import { useJourney } from "./JourneyProvider";
-import { drawWidget, type WidgetScene } from "@/lib/runway-widget";
+import { videoPainter, type WidgetScene } from "@/lib/runway-widget";
+import { openLayers, type Layers } from "@/lib/widget-layers";
 
 /**
  * What this browser can put on top of other apps:
@@ -31,8 +32,33 @@ const W = 248;
 const H = 64;
 /** The floating video of a phone, in points and in pixels. */
 const VIDEO = { w: 200, h: 112.5, k: 3.2 };
-/** Pictures per second. The land moves slowly. */
-const FPS = 12;
+/** Pictures per second of the floating video. The small window has as many as the screen. */
+const FPS = 30;
+
+/** Like setInterval, from a worker: a browser slows down the timers of a page that is behind another one. */
+function ticker(run: () => void) {
+  let id = 0;
+  let worker: Worker | null = null;
+  try {
+    const url = URL.createObjectURL(new Blob(["let i;onmessage=(e)=>{clearInterval(i);i=setInterval(()=>postMessage(0),e.data)}"], { type: "text/javascript" }));
+    worker = new Worker(url);
+    URL.revokeObjectURL(url);
+    worker.onmessage = run;
+  } catch {
+    worker = null;
+  }
+  return {
+    pace: (fps: number) => {
+      if (worker) return worker.postMessage(1000 / fps);
+      clearInterval(id);
+      id = window.setInterval(run, 1000 / fps);
+    },
+    stop: () => {
+      clearInterval(id);
+      worker?.terminate();
+    },
+  };
+}
 
 /** Keeps the timer on top of the other apps, when it is switched on in Settings. */
 export default function WidgetProvider({ on, children }: { on: boolean; children: React.ReactNode }) {
@@ -42,6 +68,7 @@ export default function WidgetProvider({ on, children }: { on: boolean; children
   const [open, setOpen] = useState(false);
   const [error, setError] = useState("");
   const pip = useRef<Window | null>(null);
+  const layers = useRef<Layers | null>(null);
   const video = useRef<HTMLVideoElement>(null);
   const opening = useRef(false);
   const active = timer.state === "running" || timer.state === "paused";
@@ -52,64 +79,25 @@ export default function WidgetProvider({ on, children }: { on: boolean; children
   /** Counted here from the last answer of the server: the page behind may be asleep. */
   const scene = useCallback((): WidgetScene => {
     const { timer: t, base: b, plan: p, stops: st } = live.current;
-    const still = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     const sec = Math.max(0, b.ms + (t.state === "running" ? Date.now() - b.at : 0)) / 1000;
-    return { sec: still ? Math.floor(sec) : sec, paused: t.state !== "running", from: p?.from ?? "", stops: st };
+    return { sec, paused: t.state !== "running", from: p?.from ?? "", stops: st };
   }, []);
 
   /* ---- A small window (computers) ---- */
   const openWindow = useCallback(async () => {
     const win = await pipApi()!.requestWindow({ width: W, height: H, disallowReturnToOpener: false });
     pip.current = win;
-    const doc = win.document;
-    doc.title = "Study timer";
-    doc.documentElement.lang = "en";
-    const style = doc.createElement("style");
-    style.textContent = `html,body{margin:0;height:100%;overflow:hidden;background:#0f1116}canvas{display:block;width:100vw;height:100vh}
-button{position:absolute;padding:0;border:0;background:none;cursor:pointer}button svg{display:block;width:100%;height:100%}button:focus-visible{outline:2px solid #1d1d1b;outline-offset:2px}`;
-    doc.head.append(style);
-    const screen = doc.createElement("canvas");
-    screen.setAttribute("role", "img");
-    screen.setAttribute("aria-label", "Study timer");
-    const hide = doc.createElement("button");
-    hide.type = "button";
-    hide.title = "Hide the timer";
-    hide.setAttribute("aria-label", "Hide the timer");
-    hide.innerHTML = '<svg viewBox="0 0 24 23"><rect x="1" y="1" width="22" height="21" rx="4" fill="#fff" stroke="#1d1d1b" stroke-width="1.8"/><path d="M6 13h12v2H6z" fill="#1d1d1b"/></svg>';
-    hide.onclick = () => win.close();
-    doc.body.append(screen, hide);
-    // Drawn on a canvas of this page, because only this page has the letters of the clock.
-    const paper = document.createElement("canvas");
-    let last = 0;
-    const loop = (now: number) => {
-      if (win.closed) return;
-      win.requestAnimationFrame(loop);
-      if (now - last < 1000 / FPS - 4) return;
-      last = now;
-      const [vw, vh, dpr] = [win.innerWidth || W, win.innerHeight || H, win.devicePixelRatio || 1];
-      const k = Math.min(vh / H, vw / W);
-      // In a tall window, the picture stays in the middle.
-      const tall = Math.max(H, Math.min(99, vh / k));
-      const top = Math.max(0, (vh - tall * k) / 2);
-      const [pw, ph] = [Math.round(vw * dpr), Math.round(vh * dpr)];
-      if (paper.width !== pw || paper.height !== ph) {
-        paper.width = screen.width = pw;
-        paper.height = screen.height = ph;
-      }
-      Object.assign(hide.style, { width: `${24 * k}px`, height: `${23 * k}px`, right: `${8 * k}px`, top: `${top + 6 * k}px` });
-      const g = paper.getContext("2d")!;
-      g.setTransform(k * dpr, 0, 0, k * dpr, 0, top * dpr);
-      drawWidget(g, scene(), vw / k, tall);
-      const out = screen.getContext("2d")!;
-      out.clearRect(0, 0, pw, ph);
-      out.drawImage(paper, 0, 0);
-    };
-    win.requestAnimationFrame(loop);
+    layers.current = openLayers(win, W, H, scene);
     win.addEventListener("pagehide", () => {
-      if (pip.current === win) pip.current = null;
+      if (pip.current !== win) return;
+      layers.current?.stop();
+      layers.current = null;
+      pip.current = null;
       setOpen(false);
     });
   }, [scene]);
+  // Started, paused, corrected by the server, or another journey.
+  useEffect(() => layers.current?.sync(), [timer, base, plan, stops]);
 
   /* ---- A floating video (phones, tablets, Safari) ---- */
   const drawing = on && kind === "video" && active;
@@ -119,18 +107,15 @@ button{position:absolute;padding:0;border:0;background:none;cursor:pointer}butto
     const paper = document.createElement("canvas");
     paper.width = VIDEO.w * VIDEO.k;
     paper.height = VIDEO.h * VIDEO.k;
-    const g = paper.getContext("2d")!;
+    const paint = videoPainter(paper.getContext("2d", { alpha: false })!, VIDEO.w, VIDEO.h, VIDEO.k);
+    const still = window.matchMedia("(prefers-reduced-motion: reduce)");
     const draw = () => {
-      g.setTransform(VIDEO.k, 0, 0, VIDEO.k, 0, 0);
-      drawWidget(g, scene(), VIDEO.w, VIDEO.h);
+      const now = scene();
+      paint(still.matches ? { ...now, sec: Math.floor(now.sec) } : now);
     };
     draw();
     // Only the clock while nobody sees it, the whole film when it floats.
-    let id = 0;
-    const pace = (fps: number) => {
-      clearInterval(id);
-      id = window.setInterval(draw, 1000 / fps);
-    };
+    const { pace, stop } = ticker(draw);
     pace(1);
     const stream = paper.captureStream();
     el.srcObject = stream;
@@ -152,7 +137,7 @@ button{position:absolute;padding:0;border:0;background:none;cursor:pointer}butto
     el.addEventListener("leavepictureinpicture", leave);
     el.addEventListener("pause", again);
     return () => {
-      clearInterval(id);
+      stop();
       el.removeEventListener("enterpictureinpicture", enter);
       el.removeEventListener("leavepictureinpicture", leave);
       el.removeEventListener("pause", again);
