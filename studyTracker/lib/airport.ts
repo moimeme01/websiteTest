@@ -1,8 +1,9 @@
 import { EMPTY_WEEK } from "@/config/planes";
-import { modelFor } from "@/config/plane-models";
+import { HOLIDAY_MODELS, HOLIDAY_PLANE, modelFor } from "@/config/plane-models";
 import { liveryFor } from "@/config/airlines";
 import { DEFAULT_TERMINALS } from "@/config/airport";
 import { finishedSessions, getSettings, planeClasses, type SchoolYear, type Session, type Settings } from "./data";
+import { holidayFor, type HolidayTag } from "./holiday";
 import { warFor, warPeriods, type WarTag } from "./war";
 import { addDays, dayKey, fmtWeekRange, MONTH_NAMES, parseDay, weekStart } from "./time";
 
@@ -38,6 +39,8 @@ export type AirportWeek = {
   todayIndex: number;
   /** Blocus week: the army branch it flies for (null in peace time). */
   war: WarTag | null;
+  /** Holiday week without study: the holiday plane stands at the gate. */
+  holiday: HolidayTag | null;
 };
 
 export type AirportSatellite = { letter: string; month: string; monthIndex: number; terminal: number; built: boolean; weeks: AirportWeek[] };
@@ -122,8 +125,11 @@ export function buildYear(year: SchoolYear, opts: { sessions: Session[]; setting
       else if (key < settings.openedOn) status = hoursMs > 0 ? "parked" : "unopened";
       else if (key === thisMonday && !closedAt) status = "building";
       else status = hoursMs > 0 ? "parked" : "wreck";
+      // Holidays without study: no wreck and no empty gate, but the holiday plane.
+      const holiday = hoursMs <= 0 && (status === "wreck" || status === "building") ? holidayFor(key, settings.holidays) : null;
+      if (holiday && status === "wreck") status = "parked";
 
-      const cls = status === "wreck" ? null : classFor(hoursMs, settings);
+      const cls = status === "wreck" || holiday ? null : classFor(hoursMs, settings);
       const courseMap = new Map<string, { name: string; color: string; ms: number }>();
       for (const s of list) {
         const name = s.course_name ?? "No course";
@@ -139,8 +145,8 @@ export function buildYear(year: SchoolYear, opts: { sessions: Session[]; setting
         if (dk === todayKey) todayIndex = d;
         dayLog.push(list.filter((s) => dayKey(new Date(s.start_at)) === dk).reduce((a, s) => a + s.duration_ms, 0));
       }
-      const war = warFor(key, periods);
-      const mdl = cls ? modelFor(cls.id, key, !!war) : null;
+      const war = holiday ? null : warFor(key, periods);
+      const mdl = holiday ? HOLIDAY_MODELS[holiday.season] : cls ? modelFor(cls.id, key, !!war) : null;
       const lv = mdl ? liveryFor(key, mdl, war) : null;
       const w: AirportWeek = {
         key,
@@ -155,8 +161,8 @@ export function buildYear(year: SchoolYear, opts: { sessions: Session[]; setting
         hoursMs,
         sessions: list.length,
         planeId: status === "wreck" ? EMPTY_WEEK.id : cls?.id ?? null,
-        planeName: status === "wreck" ? EMPTY_WEEK.name : cls?.name ?? null,
-        size: cls?.size ?? 0,
+        planeName: status === "wreck" ? EMPTY_WEEK.name : holiday ? HOLIDAY_PLANE : cls?.name ?? null,
+        size: holiday ? 2 : cls?.size ?? 0,
         modelId: mdl?.id ?? null,
         modelName: mdl?.name ?? null,
         airline: lv?.airline.name ?? null,
@@ -166,6 +172,7 @@ export function buildYear(year: SchoolYear, opts: { sessions: Session[]; setting
         dayLog,
         todayIndex,
         war,
+        holiday,
       };
       sat.weeks.push(w);
       weeks.push(w);

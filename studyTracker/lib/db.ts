@@ -114,6 +114,28 @@ function migrate(db: Database.Database) {
         at INTEGER NOT NULL          -- in the future while an example friend is "typing"
       );
       CREATE INDEX IF NOT EXISTS idx_messages_pair ON messages(from_id, to_id, at);
+      CREATE TABLE IF NOT EXISTS support (          -- messages of the Support page
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        user_id INTEGER REFERENCES users(id) ON DELETE CASCADE,
+        username TEXT NOT NULL,
+        name TEXT NOT NULL,
+        kind TEXT NOT NULL,
+        email TEXT NOT NULL DEFAULT '',
+        text TEXT NOT NULL,
+        device TEXT NOT NULL DEFAULT '',
+        at INTEGER NOT NULL,
+        sent_at INTEGER,             -- when the mail left
+        error TEXT NOT NULL DEFAULT '' -- why it did not
+      );
+      CREATE TABLE IF NOT EXISTS zone (             -- planes at the friends' zone, see lib/friends-zone.ts
+        user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+        gate INTEGER NOT NULL,
+        since INTEGER NOT NULL,
+        until INTEGER NOT NULL,      -- pushed forward while the page is open
+        arrived INTEGER NOT NULL,    -- 0: still in the air
+        session_id INTEGER,          -- studying here: the plane stays while this session runs, even with the page closed
+        owner INTEGER REFERENCES users(id) ON DELETE CASCADE -- example friends: who asked for them
+      );
       CREATE TABLE IF NOT EXISTS app_settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS events (
         id INTEGER PRIMARY KEY AUTOINCREMENT,

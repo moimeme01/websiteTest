@@ -1,10 +1,11 @@
 "use client";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { BASE_PATH } from "@/config/base-path";
 import type { Settings } from "@/lib/data";
 import { api } from "@/lib/client";
 import { MIN_PASSWORD } from "@/config/accounts";
 import { fmtAgo, fmtDate } from "@/lib/time";
+import { desktopState, useSocial } from "@/components/SocialProvider";
 import { useSave } from "./SettingsView";
 
 export type AccountInfo = { username: string; admin: boolean; since: string; logins: { device: string; created_at: number; used_at: number; current: boolean }[] };
@@ -14,6 +15,11 @@ export default function Account({ account, settings }: { account: AccountInfo; s
   const [next, setNext] = useState("");
   const [studying, setStudying] = useState(settings.shareStudying);
   const [course, setCourse] = useState(settings.shareCourse);
+  const [notify, setNotify] = useState(settings.notifyFriends);
+  const [desktop, setDesktop] = useState<NotificationPermission | "none">("none");
+  useEffect(() => setDesktop(desktopState()), []);
+  const { reload } = useSocial();
+  const news = useSave();
   const [gone, setGone] = useState<string | null>(null);
   const pass = useSave();
   const share = useSave();
@@ -50,6 +56,23 @@ export default function Account({ account, settings }: { account: AccountInfo; s
           Show which course and activity I am studying
         </label>
         {share.status}
+      </section>
+
+      <section className="card col" style={{ gap: 12 }}>
+        <h2 style={{ margin: 0 }}>Notifications</h2>
+        <label className="check">
+          <input type="checkbox" checked={notify} onChange={(e) => { const on = e.target.checked; setNotify(on); news.run(async () => { await api("/api/settings", "PUT", { notifyFriends: on }); await reload(); }); }} />
+          Tell me when a friend starts studying
+        </label>
+        {notify && desktop === "default" && (
+          <button className="btn ghost" type="button" style={{ alignSelf: "flex-start" }} onClick={async () => setDesktop(await Notification.requestPermission())}>
+            Also show them on this computer
+          </button>
+        )}
+        {notify && (desktop === "granted" || desktop === "denied") && (
+          <span className="lbl">{desktop === "granted" ? "This browser also shows them outside the page, while the app is open in a tab." : "This browser blocks notifications outside the page. You can allow them in its site settings."}</span>
+        )}
+        {news.status}
       </section>
 
       <form

@@ -6,17 +6,19 @@ import { BASE_PATH } from "@/config/base-path";
 import { api } from "@/lib/client";
 import VersionGallery from "./VersionGallery";
 import type { adminOverview, AdminUser } from "@/lib/admin";
+import type { supportInbox } from "@/lib/support";
+import Messages from "./Messages";
 import type { AppSettings } from "@/lib/db";
 import { Count } from "@/components/Motion";
 import { fmtAgo, fmtDate, fmtDuration, fmtTime, parseDay, fmtShortDate } from "@/lib/time";
 
-type Props = { me: number; users: AdminUser[]; overview: ReturnType<typeof adminOverview>; app: AppSettings; version: string; now: number };
+type Props = { me: number; users: AdminUser[]; overview: ReturnType<typeof adminOverview>; app: AppSettings; version: string; now: number; inbox: ReturnType<typeof supportInbox> };
 
-const TABS = ["Overview", "Versions"] as const;
+const TABS = ["Overview", "Messages", "Versions"] as const;
 const LONG_MS = 8 * 3_600_000;
 const SIGNUP: Record<AppSettings["signup"], string> = { open: "Anyone", code: "With an invite code", closed: "Nobody" };
 
-export default function AdminView({ me, users, overview, app, version, now }: Props) {
+export default function AdminView({ me, users, overview, app, version, now, inbox }: Props) {
   const router = useRouter();
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [signup, setSignup] = useState(app.signup);
@@ -89,6 +91,20 @@ export default function AdminView({ me, users, overview, app, version, now }: Pr
       <>
         {tabs}
         <VersionGallery />
+      </>
+    );
+
+  const notice = msg && (
+    <div className={`announce${msg.ok ? "" : " error"}`} role="status" style={{ marginBottom: 14 }}>
+      {msg.text}
+    </div>
+  );
+  if (tab === "Messages")
+    return (
+      <>
+        {tabs}
+        {notice}
+        <Messages inbox={inbox} run={run} />
       </>
     );
 
@@ -302,6 +318,9 @@ export default function AdminView({ me, users, overview, app, version, now }: Pr
                 <>
                   <button type="button" className="btn ghost sm" onClick={() => run(async () => `${(await api<{ name: string }>("/api/admin/demo", "POST", { action: "visit" })).name} is landing at your gate: open your dashboard.`)}>
                     Send one to my gate
+                  </button>
+                  <button type="button" className="btn ghost sm" onClick={() => run(async () => `${(await api<{ names: string[] }>("/api/admin/demo", "POST", { action: "zone" })).names.join(", ")} study at the friends' zone for 30 minutes: open the Friends page.`)}>
+                    Send three to the friends&apos; zone
                   </button>
                   {twice("demo", "Remove them all", () => run(async () => (await api("/api/admin/demo", "POST", { action: "remove" }), setSure(""), "Example friends removed.")))}
                 </>
