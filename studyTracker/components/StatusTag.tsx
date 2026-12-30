@@ -28,7 +28,7 @@ export function LiveTimer({ status }: { status: Status }) {
 export function AirportSign({ reached }: { reached: Reached | null | undefined }) {
   if (!reached) return null;
   return (
-    <abbr key={reached.code} className="reached" title={`Reached ${reached.city}`}>
+    <abbr key={reached.code} className="airport-sign" title={`Reached ${reached.city}`}>
       {reached.code}
     </abbr>
   );

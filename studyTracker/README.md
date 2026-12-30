@@ -396,7 +396,7 @@ lib/flight.ts        the path and speed of the flight between two islands
 lib/flight-film.ts   the look of the flight: the tilted plane, its shadow and the clouds
 lib/friends-zone.ts  who shares the friends' zone, at which gate, and who lands first
 lib/zone-chat.ts     the tower radio of the zone (people-colors.ts: one colour per person)
-lib/voice.ts         voice messages: who may hear them, and erasing them (radio-voice.ts: the radio sound, in the browser)
+lib/voice.ts         voice messages: who may hear them, and erasing them (radio-voice.ts: the radio sound, in the browser; public/voice-recorder.js: reads the microphone)
 lib/journey.ts       the airports reached while studying
 lib/runway-widget.ts the picture of the timer widget
 lib/zone-center.ts   the pavilions and the campfire, which grow with the people

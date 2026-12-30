@@ -35,7 +35,7 @@ export default function VoiceButton({ onError, onTalk }: { onError: (e: string) 
   const begin = useCallback(async () => {
     if (job.current) return;
     tell.current.onError("");
-    if (!window.isSecureContext || !navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === "undefined") {
+    if (!window.isSecureContext || !navigator.mediaDevices?.getUserMedia || typeof AudioWorkletNode === "undefined") {
       tell.current.onError("Voice messages need a recent browser and a secure address (https).");
       return;
     }
@@ -60,31 +60,31 @@ export default function VoiceButton({ onError, onTalk }: { onError: (e: string) 
     };
     try {
       stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
+      ctx = new AudioContext();
+      ctx.resume().catch(() => {});
+      await ctx.audioWorklet.addModule(`${BASE_PATH}/voice-recorder.js`);
       if (asked !== null) {
         // The browser was still asking for permission when the button was released.
         if (asked) tell.current.onError("The microphone is ready. Hold the button and talk.");
         return finish();
       }
-      const rec = new MediaRecorder(stream);
-      const parts: Blob[] = [];
-      rec.ondataavailable = (e) => e.data.size && parts.push(e.data);
-      const stopped = new Promise<boolean>((done) => {
-        let send = true;
-        rec.onstop = () => done(send);
-        job.current = {
-          end: (s) => {
-            send = s;
-            if (rec.state !== "inactive") rec.stop();
-          },
-        };
-      });
-      ctx = new AudioContext();
+      // The samples themselves, not a MediaRecorder file: Safari can't always decode its own recordings.
+      const parts: Float32Array[] = [];
+      const mic = ctx.createMediaStreamSource(stream);
+      const tape = new AudioWorkletNode(ctx, "voice-recorder");
+      let last = () => {};
+      const complete = new Promise<void>((done) => (last = done));
+      tape.port.onmessage = (e: MessageEvent<Float32Array | null>) => (e.data ? parts.push(e.data) : last());
       const ear = ctx.createAnalyser();
       ear.fftSize = 1024;
-      ctx.createMediaStreamSource(stream).connect(ear);
+      mic.connect(ear);
+      // The tape itself is silent; a browser only runs what leads to the speakers.
+      mic.connect(tape).connect(ctx.destination);
+      const stopped = new Promise<boolean>((done) => (job.current = { end: done }));
+      // The microphone was unplugged: send what there is.
+      stream.getAudioTracks()[0].onended = () => job.current?.end(true);
       const buf = new Float32Array(ear.fftSize);
       const t0 = performance.now();
-      rec.start();
       setPhase("on");
       let bars: number[] = [];
       look = window.setInterval(() => {
@@ -99,11 +99,13 @@ export default function VoiceButton({ onError, onTalk }: { onError: (e: string) 
       }, 90);
       const send = await stopped;
       clearInterval(look);
+      tape.port.postMessage("end");
+      await Promise.race([complete, new Promise((r) => setTimeout(r, 300))]);
       stream.getTracks().forEach((t) => t.stop());
       tell.current.onTalk(null);
       if (send) {
         setPhase("sending");
-        const file = await radioFile(new Blob(parts, { type: rec.mimeType }), VOICE_MAX_S);
+        const file = await radioFile(parts, ctx.sampleRate, VOICE_MAX_S);
         const res = await fetch(`${BASE_PATH}/api/zone/voice`, { method: "POST", body: file, headers: { "Content-Type": "audio/wav" }, signal: AbortSignal.timeout(30_000) }).catch(() => {
           throw new Error("No connection: your voice message was not sent.");
         });

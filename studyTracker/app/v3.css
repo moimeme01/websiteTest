@@ -523,16 +523,16 @@ body:has(.world.flying) .started-spot, body:has(.zone) .started-spot { display: 
 body:has(.zone) .voice-float { bottom: 100px; }
 
 /* 4.3: the airport journey */
-.reached { display: inline-block; padding: 0 5px; border: 2px solid var(--ink); border-radius: 3px; background: #ffc845; color: #1c1c1e; font: 700 .8em/1.35 var(--mono); letter-spacing: .02em; text-decoration: none; vertical-align: middle; animation: sign-in .5s steps(4); }
+.airport-sign { display: inline-block; padding: 0 5px; border: 2px solid var(--ink); border-radius: 3px; background: #ffc845; color: #1c1c1e; font: 700 .8em/1.35 var(--mono); letter-spacing: .02em; text-decoration: none; vertical-align: middle; animation: sign-in .5s steps(4); }
 @keyframes sign-in { from { transform: scaleY(0); } }
-.st .reached { margin-left: 5px; border-width: 1px; font-size: 10px; }
-.plate > .reached { border: 0; border-left: 2px solid var(--ink); border-radius: 0; padding: 2px 6px; font-size: 13px; line-height: inherit; }
-.focus-clock .reached, .zone-clock .reached { margin-left: 14px; font-size: .42em; letter-spacing: 0; color: #1c1c1e; }
-.timer .reached { font-size: 14px; }
+.st .airport-sign { margin-left: 5px; border-width: 1px; font-size: 10px; }
+.plate > .airport-sign { border: 0; border-left: 2px solid var(--ink); border-radius: 0; padding: 2px 6px; font-size: 13px; line-height: inherit; }
+.focus-clock .airport-sign, .zone-clock .airport-sign { margin-left: 14px; font-size: .42em; letter-spacing: 0; color: #1c1c1e; }
+.timer .airport-sign { font-size: 14px; }
 .bubble.landed { display: flex; align-items: center; gap: 7px; }
-.bubble.landed .reached { flex: none; }
-.arrival { position: absolute; z-index: 3; top: 104px; left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: 10px; margin: 0; padding: 9px 16px; background: #fff; color: var(--ink); border: 2px solid var(--ink); border-radius: 8px; box-shadow: 4px 4px 0 var(--ink); font: 700 15px var(--mono); max-width: calc(100vw - 32px); }
-.arrival .reached { font-size: 17px; }
+.bubble.landed .airport-sign { flex: none; }
+.airport-news { position: absolute; z-index: 3; top: 104px; left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: 10px; margin: 0; padding: 9px 16px; background: #fff; color: var(--ink); border: 2px solid var(--ink); border-radius: 8px; box-shadow: 4px 4px 0 var(--ink); font: 700 15px var(--mono); max-width: calc(100vw - 32px); }
+.airport-news .airport-sign { font-size: 17px; }
 .picker { display: flex; flex-direction: column; gap: 10px; font-weight: 400; }
 .picker-map { position: relative; border: 2px solid var(--ink); border-radius: 6px; overflow: hidden; background: #5cb2c4; }
 .picker-map canvas { display: block; }
@@ -540,13 +540,13 @@ body:has(.zone) .voice-float { bottom: 100px; }
 .picker-list { max-height: 148px; overflow-y: auto; }
 .pill.big-pill { min-height: 36px; padding: 5px 15px; font-size: 14px; font-weight: 600; }
 .trip { display: flex; flex-wrap: wrap; gap: 8px 18px; margin: 4px 0 0; padding: 0; list-style: none; font-weight: 400; font-size: 14px; }
-.trip .reached { margin-right: 4px; font-size: 13px; animation: none; }
+.trip .airport-sign { margin-right: 4px; font-size: 13px; animation: none; }
 
 /* 4.3: the timer widget */
 /* Safari only floats a video that is on the page. */
 .widget-video { position: fixed; right: 0; bottom: 0; width: 2px; height: 2px; opacity: .01; pointer-events: none; }
-@media (max-width: 760px) { .focus-clock .reached, .zone-clock .reached { margin-left: 8px; } .arrival { top: 150px; } }
-@media (prefers-reduced-motion: reduce) { .reached { animation: none; } }
+@media (max-width: 760px) { .focus-clock .airport-sign, .zone-clock .airport-sign { margin-left: 8px; } .airport-news { top: 150px; } }
+@media (prefers-reduced-motion: reduce) { .airport-sign { animation: none; } }
 
 /* Six tabs in Settings: on a phone they go on two lines. */
 @media (max-width: 600px) { .tabs { grid-auto-flow: row; grid-template-columns: repeat(3, minmax(0, 1fr)); } }

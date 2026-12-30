@@ -90,11 +90,11 @@ export default function Session({ settings }: { settings: Settings }) {
                 For example
                 <ol className="trip">
                   <li>
-                    <abbr className="reached">{start.code}</abbr> Take-off
+                    <abbr className="airport-sign">{start.code}</abbr> Take-off
                   </li>
                   {first.map((s) => (
                     <li key={s.at}>
-                      <abbr className="reached">{s.airport.code}</abbr> {hm(s.at)} · {s.airport.city}
+                      <abbr className="airport-sign">{s.airport.code}</abbr> {hm(s.at)} · {s.airport.city}
                     </li>
                   ))}
                 </ol>

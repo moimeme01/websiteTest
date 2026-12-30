@@ -90,15 +90,20 @@ function toWav(d: Float32Array): Blob {
   return new Blob([v.buffer as ArrayBuffer], { type: "audio/wav" });
 }
 
-/** What the microphone recorded, as the file that is sent. */
-export async function radioFile(recording: Blob, maxSec: number): Promise<Blob> {
-  const raw = await new OfflineAudioContext(1, 1, WORK_RATE).decodeAudioData(await recording.arrayBuffer());
-  // One channel, and never longer than allowed.
-  const n = Math.max(1, Math.min(raw.length, Math.floor(maxSec * raw.sampleRate)));
-  const mono = new AudioBuffer({ numberOfChannels: 1, length: n, sampleRate: raw.sampleRate });
-  const d = mono.getChannelData(0);
-  for (let c = 0; c < raw.numberOfChannels; c++) raw.getChannelData(c).subarray(0, n).forEach((x, i) => (d[i] += x / raw.numberOfChannels));
-  return toWav(shrink(await throughTheRadio(mono)));
+/** What the microphone recorded (its samples, piece by piece), as the file that is sent. */
+export async function radioFile(parts: Float32Array[], rate: number, maxSec: number): Promise<Blob> {
+  // Never longer than allowed.
+  const n = Math.min(parts.reduce((a, p) => a + p.length, 0), Math.floor(maxSec * rate));
+  if (!n) throw new Error("No sound came from the microphone. Try again.");
+  const voice = new AudioBuffer({ numberOfChannels: 1, length: n, sampleRate: rate });
+  const d = voice.getChannelData(0);
+  let at = 0;
+  for (const p of parts) {
+    if (at >= n) break;
+    d.set(p.subarray(0, n - at), at);
+    at += p.length;
+  }
+  return toWav(shrink(await throughTheRadio(voice)));
 }
 
 /** The end of a message: two tones and the click of the button. Returns its length in seconds. */

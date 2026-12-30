@@ -112,7 +112,7 @@ export default function FocusView({ baseMs, classes, weekKey, weekStartIso, stat
       </header>
 
       {arrival && (
-        <p className="arrival" role="status">
+        <p className="airport-news" role="status">
           <AirportSign reached={arrival} />
           You&apos;ve just reached {arrival.city}
         </p>
