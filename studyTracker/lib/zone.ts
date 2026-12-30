@@ -80,7 +80,7 @@ function leadIn(z: ZonePlan, gate: number, length: number): P2[] {
 /** Landing: along the runway, in by W, around the ring, into the stand. */
 export function zoneArrival(z: ZonePlan, gate: number, length: number): { touch: P2; roll: P2[]; taxi: P2[] } {
   const y = z.runway.y;
-  const touch: P2 = [z.runway.x1 - 14, y];
+  const touch: P2 = [z.runway.x1 - 30, y];
   const exit: P2 = [-z.ring + TURN, y];
   let to = z.angles[gate] + turnIn(z);
   while (to > Math.PI - 0.02) to -= Math.PI * 2;
@@ -234,7 +234,7 @@ export function zoneGround(z: ZonePlan, kind: ZoneKind, k: number): { canvas: HT
   for (const [a, b] of [[x0 + 2, x0 + 8], [x1 - 8, x1 - 2]]) for (let j = 0; j < 8; j++) if (j !== 3.5) rect(a, b, -4.9 + j * 1.3, -4.2 + j * 1.3, 0.034, T.white);
   for (const x of [x1 - 24, x0 + 21]) for (const y of [-3.4, 2.4]) rect(x, x + 4, y, y + 1, 0.034, T.white);
   // Tyre marks where planes touch down.
-  for (let i = 0; i < 26; i++) { const x = x1 - 30 + rnd(i, 9) * 14; const y = (i % 2 ? -0.9 : 0.6) + rnd(i, 10) * 0.4; rect(x, x + 3 + rnd(i, 11) * 3, y, y + 0.14, 0.033, shade(T.runway, 0.72)); }
+  for (let i = 0; i < 26; i++) { const x = x1 - 46 + rnd(i, 9) * 14; const y = (i % 2 ? -0.9 : 0.6) + rnd(i, 10) * 0.4; rect(x, x + 3 + rnd(i, 11) * 3, y, y + 0.14, 0.033, shade(T.runway, 0.72)); }
   // Runway number, painted across it.
   const digit = (txt: string, x: number, dir: 1 | -1) => {
     const F: Record<string, string> = { "0": "111101101101111", "9": "111101111001111", "2": "111001111100111", "7": "111001001001001" };

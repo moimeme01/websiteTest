@@ -16,10 +16,13 @@ import { liveryFor, type Livery, type LogoShape } from "@/config/airlines";
 import type { WarTag } from "./war";
 
 /** Find a model by id; falls back to the first model of the class with that size. */
+import { ISLANDS } from "@/config/islands";
 import { contours, makeLand, type Disc, type IslandId, type Land } from "./island";
-import { SLAB, drawBridge, drawLand, drawRunway, drawWaters, fillLoops, sightObjects, sightsOf, treeObjects } from "./island-draw";
+import { SLAB, drawBridges, drawLand, drawRunway, drawWaters, fillLoops, sightObjects, sightsOf, treeObjects } from "./island-draw";
+import { HUB_R, ISLAND_PS, SAT_R, fieldOf, layoutIsland, nearLines, routesOf, visitorStand, wayIn, wayOut, type Routes } from "./taxiways";
 import { drawMapCar } from "./studying";
 import { islandHoliday } from "./holiday-scene";
+export { ISLAND_PS } from "./taxiways";
 export function getModel(id: string | null | undefined, size: number): PlaneModel {
   const found = findModel(id);
   if (found) return found;
@@ -137,6 +140,8 @@ export const shade = (c: RGB, f: number): RGB => [0, 1, 2].map((i) => Math.max(0
 export class Iso {
   /** ox/oy: screen origin, k: pixels per world unit. */
   constructor(public ctx: CanvasRenderingContext2D, public ox: number, public oy: number, public k = 1) {}
+  /** Set: remembers the box around everything it draws. */
+  seen: { x0: number; y0: number; x1: number; y1: number } | null = null;
   /** Camera turn around a vertical axis at (rcx, rcy), in radians. Keep it within ±0.7. */
   rot = 0;
   rcx = 0;
@@ -167,7 +172,10 @@ export class Iso {
       x = this.rcx + dx * this.rc - dy * this.rs;
       y = this.rcy + dx * this.rs + dy * this.rc;
     }
-    return [this.ox + (x - y) * this.k, this.oy + ((x + y) / 2 - z) * this.k];
+    const u = this.ox + (x - y) * this.k;
+    const v = this.oy + ((x + y) / 2 - z) * this.k;
+    if (this.seen) grow(this.seen, u, v);
+    return [u, v];
   }
   poly(pts: [number, number, number][], fill: RGB) {
     const c = this.ctx;
@@ -695,17 +703,6 @@ export function drawPerson(s: Iso, x: number, y: number, z: number, shirt: RGB, 
 
 /* ---------- The island (Airport page) ---------- */
 
-/** Hubs of the terminals, from the first open one. */
-const hubAt = (i: number): P2 => [80 + i * 142, 100 + Math.min(i, 2) * 5];
-const HUB_R = 9;
-const SAT_DIST = 34;
-const SAT_R = 9;
-/** Land around each satellite, always there: a double-decker fits, with room behind it. */
-const ROOM_R = 44;
-/** The apron of a satellite has room for an airliner, more when bigger planes come. */
-const ROOM_L = 22;
-/** Planes are drawn bigger than the buildings so they read well on the island. */
-export const ISLAND_PS = 1.5;
 /** Pixels per world unit on the island. 3 gives fine pixels with room to zoom in. */
 export const ISLAND_K = 3;
 
@@ -752,75 +749,6 @@ function drawMixedSatellite(s: Iso, sx: number, sy: number, gates: { ga: number;
   ring(SAT_R - 2.5, 6.45, 6.45, () => [C.termL, C.termL, C.termL]);
 }
 
-type GatePlace = { w: IsoWeek; nx: number; ny: number; ga: number; L: number; visible: boolean };
-type SatPlace = { sat: IsoSatellite; sx: number; sy: number; ang: number; gates: GatePlace[] };
-type TermPlace = { t: IsoTerminal; ti: number; hx: number; hy: number; sats: SatPlace[]; show: boolean; site: boolean };
-
-/** Where every terminal, satellite and gate goes (stable as the year fills up). */
-function layoutIsland(model: IsoModel): TermPlace[] {
-  const anyBuilt = model.terminals.some((t) => t.built);
-  const firstSite = anyBuilt ? -1 : 0;
-  // An airport opened in the middle of the year starts at the first spot too.
-  const first = Math.max(0, model.terminals.findIndex((t) => t.built));
-  return model.terminals.map((t, ti) => {
-    const [hx, hy] = hubAt(Math.max(0, ti - first));
-    const n = t.satellites.length;
-    const slots = Math.max(n, 3);
-    // Satellites fan out from the side facing the viewer, so their planes stay visible.
-    const sats = t.satellites.map((sat, si) => {
-      const ang = Math.PI / 4 + (si - (n - 1) / 2) * ((Math.PI * 2) / slots);
-      const sx = hx + Math.cos(ang) * SAT_DIST;
-      const sy = hy + Math.sin(ang) * SAT_DIST;
-      // Each gate takes the room its plane needs; earlier gates never move.
-      const R = SAT_R + 0.8;
-      let cursor = ang - (sat.weeks.length * 0.95) / 2;
-      const gates = sat.weeks.map((w) => {
-        const m = w.size > 0 ? getModel(w.model, w.size) : null;
-        const L = (m?.length ?? planeDims(2).L) * ISLAND_PS;
-        const span = (m?.wing.span ?? 4) * ISLAND_PS;
-        const width = Math.min(1.7, Math.max(0.7, (span * 1.7) / (R + L * 0.4)));
-        const ga = cursor + width / 2;
-        cursor += width;
-        const nx = sx + Math.cos(ga) * R;
-        const ny = sy + Math.sin(ga) * R;
-        return { w, nx, ny, ga, L, visible: w.status !== "future" && w.status !== "unopened" };
-      });
-      return { sat, sx, sy, ang, gates };
-    });
-    return { t, ti, hx, hy, sats, show: t.built || ti === firstSite, site: !t.built };
-  });
-}
-
-/** Where a visitor parks: the closest stand to `gate` on its satellite with clear ground around it. */
-function freeStand(sp: SatPlace, gate: GatePlace, shown: TermPlace[]) {
-  const VISITOR = 24;
-  const R = SAT_R + 0.8;
-  const walls = shown.flatMap((tp) => [{ x: tp.hx, y: tp.hy }, ...tp.sats.filter((q) => q.sat.built && q !== sp).map((q) => ({ x: q.sx, y: q.sy }))]);
-  const parked = shown.flatMap((tp) => tp.sats.flatMap((q) => q.gates.filter((g) => g.visible)));
-  const clear = (a: number) => {
-    let d = 99;
-    for (let u = 4; u <= VISITOR + 8; u += 4) {
-      const x = sp.sx + Math.cos(a) * (R + u);
-      const y = sp.sy + Math.sin(a) * (R + u);
-      for (const w of walls) d = Math.min(d, Math.hypot(x - w.x, y - w.y) - HUB_R - 4);
-      // The walkway to the hub is as bad as a wall.
-      const back = Math.atan2(Math.sin(a - sp.ang - Math.PI), Math.cos(a - sp.ang - Math.PI));
-      if (Math.abs(back) < 0.6) d = Math.min(d, -5);
-      for (const g of parked) for (let v = 2; v <= g.L; v += 4) d = Math.min(d, Math.hypot(x - g.nx - Math.cos(g.ga) * v, y - g.ny - Math.sin(g.ga) * v) - 5);
-    }
-    return d;
-  };
-  let best = { a: gate.ga + 0.95, score: -1e9 };
-  for (let i = 0; i < 40; i++) {
-    const off = (i / 40) * Math.PI * 2;
-    const turn = Math.min(off, Math.PI * 2 - off);
-    // Enough room first, then the shortest way from the gate.
-    const score = Math.min(4, clear(gate.ga + off)) * 10 - turn;
-    if (score > best.score) best = { a: gate.ga + off, score };
-  }
-  return { x: sp.sx + Math.cos(best.a) * R, y: sp.sy + Math.sin(best.a) * R, ang: best.a };
-}
-
 export function renderIsland(canvas: HTMLCanvasElement, model: IsoModel, k = ISLAND_K, opts: IslandOpts = {}) {
   return withPalette(!!model.war, () => drawIsland(canvas, model, k, opts));
 }
@@ -830,8 +758,10 @@ export type IslandOpts = {
   sea?: boolean;
   /** Week whose plane is not drawn (it is flying). */
   hide?: string | null;
+  /** A visitor with plane `id` stands next to the gate `key`: paint its line too. */
+  visitor?: { key: string | null; id: string } | null;
   /** Split the picture by depth, so a moving plane can pass behind buildings (see renderIslandLayers). */
-  layers?: { canvas: HTMLCanvasElement; depth: number }[];
+  layers?: { canvas: HTMLCanvasElement; depth: number; /** Where the picture starts, in pixels of the island. */ x: number; y: number }[];
 };
 
 /** Where things are on an island, in island units (used to taxi on it, see lib/flight.ts). */
@@ -843,36 +773,60 @@ export type IslandGeo = {
   width: number;
   height: number;
   island: { x0: number; y0: number; x1: number; y1: number };
-  tarmac: { x0: number; y0: number; x1: number; y1: number };
   runway: { x0: number; x1: number; y: number };
-  /** Middle of the taxiway between the tarmac and the runway. */
-  link: number;
-  /** Is this spot paved? */
-  paved: (x: number, y: number) => boolean;
-  /** Is it land, a little away from the coast? */
-  dry: (x: number, y: number) => boolean;
-  /** Buildings to go around: round ones, and the walkways between them. */
-  round: { x: number; y: number; r: number }[];
-  walks: { a: P2; b: P2 }[];
-  /** `root`, `tip`: how far behind the nose the wing starts and ends. `wing`: from the middle of the plane to a wing tip. */
-  gates: { key: string; x: number; y: number; ang: number; length: number; root: number; tip: number; wing: number }[];
-  /** First free stand after this week's gate: where a visitor parks. */
-  free: { x: number; y: number; ang: number } | null;
-};
-
-const wingOf = (m: PlaneModel) => {
-  const root = (m.length * m.wing.pos + m.wing.chord / 2) * ISLAND_PS;
-  return { root, tip: root + (m.wing.sweep * m.wing.span - m.wing.chord / 4) * ISLAND_PS, wing: m.wing.span * ISLAND_PS };
+  /**
+   * The yellow lines of the plane at the gate `key`, or of a visitor with plane
+   * `id` next to it: landing roll and taxi to the stand, push-back, taxi and
+   * take-off roll. The middle of the plane follows them.
+   */
+  ways: (key: string | null, id: string, visit: boolean) => { in: P2[]; push: P2[]; taxi: P2[]; heading: number };
 };
 
 /** The island in slices, back to front: `ground`, then layers with the depth (x + y) they reach. */
-export function renderIslandLayers(model: IsoModel, k: number, opts: { hide?: string | null } = {}) {
+export function renderIslandLayers(model: IsoModel, k: number, opts: Pick<IslandOpts, "hide" | "visitor"> = {}) {
   const ground = document.createElement("canvas");
-  const layers: { canvas: HTMLCanvasElement; depth: number }[] = [];
-  const { geo } = renderIsland(ground, model, k, { sea: true, hide: opts.hide, layers });
+  const layers: NonNullable<IslandOpts["layers"]> = [];
+  const { geo } = renderIsland(ground, model, k, { sea: true, ...opts, layers });
   return { ground, layers, geo };
 }
 const LAYERS = 9;
+
+const grow = (b: { x0: number; y0: number; x1: number; y1: number }, u: number, v: number, r = 0) => {
+  b.x0 = Math.min(b.x0, u - r);
+  b.y0 = Math.min(b.y0, v - r);
+  b.x1 = Math.max(b.x1, u + r);
+  b.y1 = Math.max(b.y1, v + r);
+};
+
+/** Where a plane points that stops on the big line. */
+const onward = (s: { line: P2[]; at: number }): P2 => [s.line[0][0] + Math.sin(s.at), s.line[0][1] - Math.cos(s.at)];
+
+/** The yellow lines, with white arrows: planes go one way only. */
+function drawRoutes(s: Iso, r: Routes) {
+  const c = s.ctx;
+  const draw = (pts: P2[], width: number, z: number) => {
+    c.beginPath();
+    pts.forEach(([x, y], i) => (i ? c.lineTo(...s.p(x, y, z)) : c.moveTo(...s.p(x, y, z))));
+    c.lineWidth = Math.max(1, width * s.k);
+    c.lineCap = c.lineJoin = "round";
+    c.strokeStyle = "rgb(250,206,56)";
+    c.stroke();
+  };
+  const loops = r.loops.map((l) => Array.from({ length: 721 }, (_, i): P2 => [l.x + Math.cos(Math.PI - (i * Math.PI) / 360) * l.r, l.y + Math.sin(Math.PI - (i * Math.PI) / 360) * l.r]));
+  for (const q of r.stands) draw(q.line, 0.7, 0.04);
+  const main = [...loops, ...r.links.map((l) => l.line), r.enter, r.leave];
+  for (const q of main) draw(q, 1.15, 0.05);
+  for (const q of main) {
+    let run = 30;
+    for (let i = 1; i < q.length - 6; i++) {
+      run += Math.hypot(q[i][0] - q[i - 1][0], q[i][1] - q[i - 1][1]);
+      if (run < 62) continue;
+      run = 0;
+      const f = frame(q[i][0], q[i][1], Math.atan2(q[i + 1][1] - q[i][1], q[i + 1][0] - q[i][0]));
+      s.flat([f.at(-2.6, 2.6), f.at(0, 2.6), f.at(0, 2), f.at(2.2, 2.9), f.at(0, 3.8), f.at(0, 3.2), f.at(-2.6, 3.2)], 0.06, C.white);
+    }
+  }
+}
 
 function drawIsland(canvas: HTMLCanvasElement, model: IsoModel, k: number, opts: IslandOpts) {
   const places = layoutIsland(model);
@@ -882,52 +836,54 @@ function drawIsland(canvas: HTMLCanvasElement, model: IsoModel, k: number, opts:
   const shown = places.filter((tp) => tp.show);
   const room: Disc[] = [];
   const apron: Disc[] = [];
-  for (const tp of shown) {
-    room.push({ x: tp.hx, y: tp.hy, r: HUB_R + 10 });
-    apron.push({ x: tp.hx, y: tp.hy, r: HUB_R + 8 });
-    for (const sp of tp.sats) {
-      const reach = Math.max(ROOM_L, ...sp.gates.filter((g) => g.visible).map((g) => g.L));
-      room.push({ x: sp.sx, y: sp.sy, r: ROOM_R });
-      if (sp.sat.built) apron.push({ x: sp.sx, y: sp.sy, r: SAT_R + reach + 8 });
+  for (const { hx, hy, sats, loop } of shown) {
+    room.push({ x: hx, y: hy, r: loop.r + 6 });
+    apron.push({ x: hx, y: hy, r: HUB_R + 8 });
+    for (const sp of sats) {
+      if (sp.sat.built) apron.push({ x: sp.sx, y: sp.sy, r: SAT_R + 6 });
+      for (const g of sp.gates) if (g.visible) for (const d of [4, 12, 20]) if (d < g.L + 4) apron.push({ x: g.nx + Math.cos(g.ga) * d, y: g.ny + Math.sin(g.ga) * d, r: 9 });
     }
   }
-  shown.slice(1).forEach((tp, i) => {
-    const [mx, my] = [(shown[i].hx + tp.hx) / 2, (shown[i].hy + tp.hy) / 2];
-    for (const dx of [-16, 0, 16]) room.push({ x: mx + dx, y: my, r: 24 }, { x: mx + dx, y: my - 38, r: 12 });
-  });
-  const [h0x, h0y] = [shown[0]?.hx ?? hubAt(0)[0], shown[0]?.hy ?? hubAt(0)[1]];
   const island = model.island ?? { shape: 0, seed: 1 };
-  const land: Land = makeLand(island, [h0x, h0y], room, Math.max(1, shown.length));
+  const strait = !!ISLANDS[((island.shape % ISLANDS.length) + ISLANDS.length) % ISLANDS.length].strait;
+  const field = fieldOf(shown, strait);
+  const plain = routesOf(shown, field);
+  const routes = opts.visitor ? { ...plain, stands: [...plain.stands, visitorStand(shown, opts.visitor.key, opts.visitor.id)] } : plain;
+  field.ways = [routes.enter, routes.leave, ...routes.links.map((l) => l.line)].flatMap((l) => l.filter((_, i) => i % 18 === 0));
+  const land: Land = makeLand(island, room, Math.max(1, shown.length), field);
   const runway = land.runways[0];
-  const RY = (runway.y0 + runway.y1) / 2;
+  const RY = field.ry;
 
-  /* The apron grows with the satellites, and is joined to the runway. */
-  const roadTop = land.strait ? land.strait[1] : runway.y1 + 4;
+  /* The apron: around the satellites, and under every yellow line. */
   const seg = (x: number, y: number, a: P2, b: P2) => {
     const t = Math.max(0, Math.min(1, ((x - a[0]) * (b[0] - a[0]) + (y - a[1]) * (b[1] - a[1])) / ((b[0] - a[0]) ** 2 + (b[1] - a[1]) ** 2 || 1)));
     return Math.hypot(x - a[0] - (b[0] - a[0]) * t, y - a[1] - (b[1] - a[1]) * t);
   };
+  const lines = [routes.enter, routes.leave, ...routes.links.map((l) => l.line)];
+  const near = nearLines([...lines, ...routes.stands.map((q) => q.line)]);
   const paved = (x: number, y: number) => {
     let d = 1e9;
     const add = (v: number) => {
       const h = Math.max(14 - Math.abs(d - v), 0) / 14;
       d = Math.min(d, v) - h * h * 3.5;
     };
-    for (const a of apron) add(Math.hypot(x - a.x, y - a.y) - a.r);
-    add(seg(x, y, [land.link, roadTop + 6], [land.link, h0y - 22]) - 5.5);
-    add(seg(x, y, [land.link, h0y - 22], [h0x, h0y]) - 5.5);
-    // Between two terminals: a wide taxiway, and one behind them.
-    shown.slice(1).forEach((tp, i) => {
-      const o = shown[i];
-      add(seg(x, y, [o.hx, o.hy], [tp.hx, tp.hy]) - 20);
-      add(seg(x, y, [o.hx + 30, o.hy - 38], [tp.hx - 30, tp.hy - 38]) - 7);
-    });
-    return Math.max(d, runway.y1 + 5 - y, land.at(x, y) + 2);
+    for (const a of apron) {
+      if (Math.abs(x - a.x) > a.r + 20 || Math.abs(y - a.y) > a.r + 20) continue;
+      add(Math.sqrt((x - a.x) ** 2 + (y - a.y) ** 2) - a.r);
+    }
+    for (const l of routes.loops) add(Math.abs(Math.hypot(x - l.x, y - l.y) - l.r) - 5);
+    for (const q of near(x, y)) add(Math.sqrt((x - q[0]) ** 2 + (y - q[1]) ** 2) - 5);
+    d = Math.max(d, x > runway.x0 && x < runway.x1 ? 5.5 - Math.abs(y - RY) : -99);
+    // Never on the water. Far from the lines there is nothing to check.
+    return d > 9 ? d : Math.max(d, land.at(x, y) + 2);
   };
-  const AX0 = Math.min(land.link - 8, ...apron.map((a) => a.x - a.r - 6));
-  const AX1 = Math.max(...apron.map((a) => a.x + a.r + 6));
-  const AY1 = Math.max(...apron.map((a) => a.y + a.r + 6));
-  const tarmac = contours(paved, { x0: AX0, y0: runway.y1 + 3, x1: AX1, y1: AY1 }, 2);
+  const AX0 = Math.min(runway.x0 - 6, ...routes.loops.map((l) => l.x - l.r - 8));
+  const AX1 = Math.max(runway.x1 + 6, ...routes.loops.map((l) => l.x + l.r + 8));
+  const AY0 = runway.y0 - 20;
+  const AY1 = Math.max(...routes.loops.map((l) => l.y + l.r + 8));
+  const areaOf = (l: P2[]) => Math.abs(l.reduce((a, [x, y], i) => a + x * l[(i + 1) % l.length][1] - l[(i + 1) % l.length][0] * y, 0)) / 2;
+  // Tiny patches of grass between the lines are paved too.
+  const tarmac = contours(paved, { x0: AX0, y0: AY0, x1: AX1, y1: AY1 }, 2).filter((l) => areaOf(l) > 260);
 
   /* Canvas size: the island and its tallest things, with some water around on the Airport page. */
   const sea = !!opts.sea;
@@ -965,22 +921,20 @@ function drawIsland(canvas: HTMLCanvasElement, model: IsoModel, k: number, opts:
   }
   drawLand(s, land);
   drawWaters(s, land);
-  drawBridge(s, land);
+  drawBridges(s, land, [routes.enter, routes.leave]);
   for (const [a, b] of land.roads) {
     const f = frame(a[0], a[1], Math.atan2(b[1] - a[1], b[0] - a[0]));
     s.flat(f.rect(-4, Math.hypot(b[0] - a[0], b[1] - a[1]) + 4, -4, 4), 0.01, C.tarmac);
   }
-  s.flat([[land.link - 5.5, runway.y1 - 1], [land.link + 5.5, runway.y1 - 1], [land.link + 5.5, roadTop + 8], [land.link - 5.5, roadTop + 8]], 0.01, C.tarmac);
   fillLoops(s, tarmac, 0.01, C.tarmac);
-  const specks = Math.min(1200, ((AX1 - AX0) * (AY1 - runway.y1)) / 70);
+  const specks = Math.min(2400, ((AX1 - AX0) * (AY1 - runway.y1)) / 110);
   for (let i = 0; i < specks; i++) {
     const x = AX0 + hash(`tx${i}`) * (AX1 - AX0);
     const y = runway.y1 + 6 + hash(`ty${i}`) * (AY1 - runway.y1 - 6);
     if (paved(x, y) < -1.5) s.px(x, y, 0.02, 1 + (i % 2), 1, C.tarmacD);
   }
   for (const r of land.runways) drawRunway(s, r);
-  // Yellow line from the runway to the apron.
-  for (let y = runway.y1 + 1; y < h0y - 24; y += 4) s.flat([[land.link - 0.35, y], [land.link + 0.35, y], [land.link + 0.35, y + 2.4], [land.link - 0.35, y + 2.4]], 0.04, C.stand);
+  drawRoutes(s, routes);
 
   type Obj = { depth: number; draw: () => void };
   const objs: Obj[] = [];
@@ -992,15 +946,13 @@ function drawIsland(canvas: HTMLCanvasElement, model: IsoModel, k: number, opts:
     width: CW,
     height: CH,
     island: B,
-    tarmac: { x0: AX0, y0: runway.y1 + 6, x1: AX1, y1: AY1 },
     runway: { x0: runway.x0, x1: runway.x1, y: RY },
-    link: land.link,
-    dry: (x, y) => land.at(x, y) < -4,
-    paved: (x, y) => paved(x, y) < -1 || (Math.abs(x - land.link) < 4 && y < roadTop + 8),
-    round: [],
-    walks: [],
-    gates: [],
-    free: null,
+    ways: (key, id, visit) => {
+      const own = visit ? undefined : routes.stands.find((q) => q.key === key);
+      const stand = own ?? visitorStand(shown, key, id);
+      const [p, q] = stand.line.length > 1 ? stand.line.slice(-2) : [stand.line[0], onward(stand)];
+      return { in: wayIn(routes, stand), ...wayOut(routes, stand), heading: Math.atan2(q[1] - p[1], q[0] - p[0]) };
+    },
   };
 
   // Control tower behind the runway; trees and sights around.
@@ -1017,12 +969,15 @@ function drawIsland(canvas: HTMLCanvasElement, model: IsoModel, k: number, opts:
   const strip = (x: number, y: number) =>
     land.runways.some((r) => x > r.x0 - 4 && x < r.x1 + 4 && y > r.y0 - 4 && y < r.y1 + 4) ||
     land.roads.some(([a, b]) => seg(x, y, a, b) < 7) ||
-    (Math.abs(x - land.link) < 9 && y > runway.y0 && y < h0y) ||
+    near(x, y).some((q) => Math.hypot(x - q[0], y - q[1]) < 9) ||
     Math.hypot(x - twx, y - twy) < 6;
   objs.push(...sightObjects(s, land));
   objs.push(
     ...treeObjects(s, land, island.seed, (x, y) => {
       if (strip(x, y) || paved(x, y) < 3.5) return false;
+      // Inside a loop: a wood while there is plenty of room.
+      const inside = shown.find((t) => Math.hypot(x - t.hx, y - t.hy) < t.loop.r);
+      if (inside) return inside.t.satellites.length < 3 && paved(x, y) > 7 && hash(`in${Math.round(x)}|${Math.round(y)}`) < 0.6;
       // Few trees where satellites are still to come.
       return !room.some((d) => Math.hypot(x - d.x, y - d.y) < d.r - 4) || hash(`rt${Math.round(x)}|${Math.round(y)}`) < 0.3;
     }),
@@ -1031,19 +986,14 @@ function drawIsland(canvas: HTMLCanvasElement, model: IsoModel, k: number, opts:
   for (const tp of places) {
     if (!tp.show) continue;
     const { t, ti, hx, hy } = tp;
-    geo.round.push({ x: hx, y: hy, r: HUB_R });
     const hubTop = s.p(hx, hy, t.built ? 9 : 0);
     labels.push({ text: `T${ti + 1}`, ...pct(hubTop[0], hubTop[1] - (t.built ? 4 * k : 0)), kind: "terminal", built: t.built });
 
     for (const sp of tp.sats) {
       const { sat, sx, sy, ang } = sp;
       if (!sat.built) continue;
-      geo.round.push({ x: sx, y: sy, r: SAT_R });
-      geo.walks.push({ a: [hx, hy], b: [sx, sy] });
-      const lastGate = [...sp.gates].reverse().find((g) => g.visible);
-      if (lastGate) geo.free = freeStand(sp, lastGate, shown);
       // Walkway from the hub.
-      const link = frame(hx, hy, ang).rect(HUB_R - 1, SAT_DIST - SAT_R + 1, -1.3, 1.3);
+      const link = frame(hx, hy, ang).rect(HUB_R - 1, Math.hypot(sx - hx, sy - hy) - SAT_R + 1, -1.3, 1.3);
       objs.push({ depth: -1000, draw: () => s.prism(link, 2.5, 4, C.term, C.termL, C.termR) });
       objs.push({
         depth: sx + sy,
@@ -1062,10 +1012,12 @@ function drawIsland(canvas: HTMLCanvasElement, model: IsoModel, k: number, opts:
       for (const g of sp.gates) {
         if (!g.visible) continue;
         const { w, nx, ny, ga, L } = g;
-        geo.gates.push({ key: w.key, x: nx, y: ny, ang: ga, length: L, ...wingOf(getModel(w.model, w.size)) });
         const cxp = nx + Math.cos(ga) * L * 0.5;
         const cyp = ny + Math.sin(ga) * L * 0.5;
-        objs.push({ depth: -500, draw: () => s.flat(frame(nx, ny, ga).rect(0.5, 2.5, -0.25, 0.25), 0.05, C.stand) });
+        // Passenger bridge from the round building to the door of the plane.
+        const [dx, dy] = frame(nx, ny, ga).at(2.4, 1.5);
+        const bridge = frame(sx, sy, Math.atan2(dy - sy, dx - sx)).rect(SAT_R - 1, Math.hypot(dx - sx, dy - sy), -0.8, 0.8);
+        objs.push({ depth: Math.min(sx + sy, nx + ny) - 6, draw: () => s.prism(bridge, 1.8, 3.2, [206, 218, 228], [150, 176, 200], [126, 152, 178]) });
         if (w.war) {
           // A blocus week keeps its military stand for good: drab ground, sandbags, flag.
           const colors = w.war.colors;
@@ -1123,7 +1075,7 @@ function drawIsland(canvas: HTMLCanvasElement, model: IsoModel, k: number, opts:
           },
         });
         const [u, v] = s.p(cxp, cyp, 2);
-        hits.push({ key: w.key, ...pct(u, v), r: ((L * 0.6 * k) / CW) * 100 });
+        hits.push({ key: w.key, ...pct(u, v), r: ((Math.max(8, L * 0.7) * k) / CW) * 100 });
       }
     }
 
@@ -1150,22 +1102,35 @@ function drawIsland(canvas: HTMLCanvasElement, model: IsoModel, k: number, opts:
   objs.sort((a, b) => a.depth - b.depth);
   if (opts.layers) {
     // Flat paint goes with the ground; the rest is cut in slices of about as many objects.
-    snapAlpha(ctx, CW, CH);
+    if (k < 5) snapAlpha(ctx, CW, CH);
     const solid = objs.filter((o) => o.depth > -500);
     objs.filter((o) => o.depth <= -500 && o.depth > -1000).forEach((o) => o.draw());
     const walks = objs.filter((o) => o.depth === -1000);
     const per = Math.ceil(solid.length / LAYERS);
+    // Drawn on one big sheet, and kept without the empty part around.
+    const sheet = document.createElement("canvas");
+    sheet.width = CW;
+    sheet.height = CH;
+    const lc = sheet.getContext("2d")!;
+    for (const iso of [s, ...planeIsos]) iso.ctx = lc;
     for (let i = 0; i < solid.length; i += per) {
-      const layer = document.createElement("canvas");
-      layer.width = CW;
-      layer.height = CH;
-      const lc = layer.getContext("2d")!;
-      for (const iso of [s, ...planeIsos]) iso.ctx = lc;
+      lc.clearRect(0, 0, CW, CH);
+      const box = { x0: CW, y0: CH, x1: 0, y1: 0 };
+      s.seen = box;
       if (i === 0) walks.forEach((o) => o.draw());
       const part = solid.slice(i, i + per);
       part.forEach((o) => o.draw());
-      snapAlpha(lc, CW, CH);
-      opts.layers.push({ canvas: layer, depth: part[part.length - 1].depth });
+      s.seen = null;
+      for (const g of shown.flatMap((t) => t.sats.flatMap((q) => q.gates))) for (const [u, v] of [s.p(g.nx, g.ny), s.p(g.nx + Math.cos(g.ga) * g.L, g.ny + Math.sin(g.ga) * g.L)]) grow(box, u, v, k * 26);
+      const [x, y] = [Math.max(0, Math.floor(box.x0 - 4 * k)), Math.max(0, Math.floor(box.y0 - 4 * k))];
+      const [w, h] = [Math.min(CW, Math.ceil(box.x1 + 4 * k)) - x, Math.min(CH, Math.ceil(box.y1 + 4 * k)) - y];
+      const layer = document.createElement("canvas");
+      layer.width = Math.max(1, w);
+      layer.height = Math.max(1, h);
+      const c = layer.getContext("2d")!;
+      c.drawImage(sheet, -x, -y);
+      if (k < 5) snapAlpha(c, layer.width, layer.height);
+      opts.layers.push({ canvas: layer, depth: part[part.length - 1].depth, x, y });
     }
   } else {
     objs.forEach((o) => o.draw());

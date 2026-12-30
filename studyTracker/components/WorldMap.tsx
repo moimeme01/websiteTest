@@ -1,14 +1,16 @@
 "use client";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { ISLAND_PS, getModel, renderIsland, renderIslandLayers, snapAlpha, type IslandGeo } from "@/lib/iso";
+import { ISLAND_PS, getModel, renderIsland, renderIslandLayers, type IslandGeo, type P2 } from "@/lib/iso";
 import StatusTag from "./StatusTag";
-import { HOLD_LIFT, HOLD_STEP, HOLD_V, holdPose, planFlight, planFromHold, planToHold, type FlightPose, type Hold, type Phase, type PlacedGeo } from "@/lib/flight";
+import { HOLD_LIFT, HOLD_STEP, HOLD_V, holdPose, planFlight, planFromHold, planToHold, type FlightPose, type Hold, type Phase, type ZoneEnd, type ZoneStart } from "@/lib/flight";
 import { ZoneTraffic, type Mover } from "@/lib/zone-traffic";
+import { cloudPictures, cloudsAlong, flyingPlane, planeShade, type Cloud } from "@/lib/flight-film";
 import { api } from "@/lib/client";
 import { liveryFor } from "@/config/airlines";
 import type { GatePlane, Status, WorldAirport } from "@/lib/social";
 import type { ZoneState } from "@/lib/friends-zone";
-import { ZONE, ZONE_HOLD, planeSprite, zoneGround, zoneThings, type ZoneGuest, type ZonePlan, type ZoneThing } from "@/lib/zone";
+import { isLight } from "@/lib/plane";
+import { ZONE, ZONE_HOLD, zoneGround, zoneThings, type ZoneGuest, type Sprite, type ZonePlan, type ZoneThing } from "@/lib/zone";
 import { ZONE_K, ZONE_MAP_K, beamOf, guestOf, landingLight, movingPlanes, nightLights, zoneEnd, zonePicture, zoneStart } from "@/lib/zone-scene";
 import { useNight } from "./useNight";
 
@@ -21,8 +23,8 @@ import { useNight } from "./useNight";
 
 /** Pixels per island unit on the map, and for the two airports of a flight (twice as fine). */
 const WK = 1.5;
-const FK = 3;
-const MIN_Z = 0.25;
+const FK = 6;
+const MIN_Z = 0.15;
 const MAX_Z = 3;
 
 type Cam = { x: number; y: number; z: number };
@@ -67,6 +69,20 @@ function spots(n: number) {
 /** Screen position (map pixels, before the camera) of a point in the units of a placed island. */
 const project = (x: number, y: number, z = 0) => ({ u: (x - y) * WK, v: ((x + y) / 2 - z) * WK });
 
+/** An island placed in the world: `x`, `y` is the offset of its units. */
+type PlacedGeo = { geo: IslandGeo; x: number; y: number };
+/** The start or the end of a flight at the gate `key` of an island, or on a free stand next to it. */
+function islandWays({ geo, x, y }: PlacedGeo, key: string | null, id: string, visit: boolean): { start: ZoneStart; end: ZoneEnd } {
+  const w = geo.ways(key, id, visit);
+  const { x0, x1, y: ry } = geo.runway;
+  const at = (list: P2[]) => list.map(([a, b]): P2 => [a + x, b + y]);
+  return {
+    start: { push: at(w.push), taxi: at(w.taxi), roll: at([w.taxi[w.taxi.length - 1], [x0 + 8, ry]]), heading: w.heading },
+    // The wheels touch the runway well after its start.
+    end: { touch: at([[x1 - 30, ry]])[0], roll: at([[x1 - 30, ry], w.in[0]]), taxi: at(w.in) },
+  };
+}
+
 /** The middle of the zone, in island units. */
 const zoneOrigin = (z: { u: number; v: number }): [number, number] => [z.v / WK + z.u / WK / 2, z.v / WK - z.u / WK / 2];
 
@@ -78,24 +94,39 @@ function hashN(n: number) {
 /** Map pixels per zone unit: planes have the same size there as on the islands. */
 const ZU = ISLAND_PS * WK;
 /** Two directions of the flying plane are this far apart. */
-const STEP = Math.PI / 90;
+const STEP = Math.PI / 120;
 
-/** The flying plane, drawn once per heading. `k`: pixels per plane unit. */
+/** The flying plane, drawn once for each way it can stand in the air. `k`: pixels per plane unit. */
+/** How much bigger the plane looks at this height. */
+const nearer = (lift: number) => 1 + 0.55 * ease(Math.min(1, Math.max(0, lift - 4) / 42));
+
 function planeSprites(plane: GatePlane, k: number, night: boolean) {
   const m = getModel(plane.model, 1);
   const lv = liveryFor(plane.seed, m, plane.paint);
-  const cache = new Map<number, ReturnType<typeof planeSprite>>();
-  const get = (heading: number) => {
-    const key = ((Math.round(heading / STEP) % 180) + 180) % 180;
-    let hit = cache.get(key);
+  // Small planes, and planes on floats, cannot fold their wheels.
+  const folds = !isLight(m) && !m.holiday;
+  const bodies = new Map<string, Sprite>();
+  const shades = new Map<number, Sprite>();
+  const turn = (heading: number) => ((Math.round(heading / STEP) % 240) + 240) % 240;
+  const body = (p: FlightPose) => {
+    const [h, a, b] = [turn(p.heading), Math.round((p.pitch ?? 0) / 0.025), Math.round((p.bank ?? 0) / 0.05)];
+    const wheels = !folds || p.lift < 13;
+    const key = `${h} ${a} ${b} ${wheels}`;
+    let hit = bodies.get(key);
     if (!hit) {
-      hit = planeSprite(m, lv, key * STEP, k, night);
-      if (k < 6) snapAlpha(hit.body.canvas.getContext("2d")!, hit.body.canvas.width, hit.body.canvas.height);
-      cache.set(key, hit);
+      hit = flyingPlane(m, lv, h * STEP, a * 0.025, b * 0.05, wheels, k, night);
+      if (bodies.size > 260) bodies.delete(bodies.keys().next().value!);
+      bodies.set(key, hit);
     }
     return hit;
   };
-  return { get, k, model: m, size: { length: m.length * ISLAND_PS, wing: m.wing.span * ISLAND_PS } };
+  const shade = (heading: number) => {
+    const h = turn(heading);
+    let hit = shades.get(h);
+    if (!hit) shades.set(h, (hit = planeShade(m, h * STEP, k)));
+    return hit;
+  };
+  return { body, shade, k, model: m };
 }
 
 /** Darken an island after sunset. */
@@ -224,10 +255,10 @@ export default function WorldMap({ airports, plane, flight, onArrived, onPick, s
   }, [bounds, size, fit, flying]);
 
   /* ---- Drawing ---- */
-  type Hi = { p: Placed; ground: HTMLCanvasElement; layers: { canvas: HTMLCanvasElement; depth: number }[]; world: PlacedGeo };
+  type Hi = { p: Placed; /** Pixels per unit. */ k: number; ground: HTMLCanvasElement; layers: { canvas: HTMLCanvasElement; depth: number; x: number; y: number }[]; world: PlacedGeo };
   /** The zone up close, for a flight there or back. */
   type HiZone = { ground: ReturnType<typeof zoneGround>; things: (t: number) => ZoneThing[]; /** The planes of the others that move there now. */ others: Mover[]; sprite: ReturnType<typeof movingPlanes> };
-  const film = useRef<{ /** My plane now, and the seconds until it stops. */ pose: FlightPose; left: number; from: Hi | null; to: Hi | null; zone: HiZone | null; sprites: ReturnType<typeof planeSprites> } | null>(null);
+  const film = useRef<{ /** My plane now, and the seconds until it stops. */ pose: FlightPose; left: number; from: Hi | null; to: Hi | null; zone: HiZone | null; sprites: ReturnType<typeof planeSprites>; clouds: Cloud[]; pics: HTMLCanvasElement[]; /** Where it was, newest last. */ past: { t: number; pose: FlightPose }[]; /** Touch-down. */ smoke: { t: number; pose: FlightPose } | null } | null>(null);
 
   const draw = useCallback(
     (t: number) => {
@@ -300,25 +331,105 @@ export default function WorldMap({ airports, plane, flight, onArrived, onPick, s
       const pose = F ? F.pose : null;
       const at = pose ? project(pose.x, pose.y) : null;
       const ps = F ? ZU / F.sprites.k : 1;
+      /** The higher the plane, the nearer it is to the eye. */
+      const big = pose ? nearer(pose.lift) : 1;
       /** A point of the flying plane on the screen: `a` ahead of its middle, `b` to the right, `h` high (plane units). */
       const on = (a: number, b: number, h: number): [number, number] => {
         const [co, si] = [Math.cos(pose!.heading), Math.sin(pose!.heading)];
-        const q = project(pose!.x + (co * a - si * b) * ISLAND_PS, pose!.y + (si * a + co * b) * ISLAND_PS, h * ISLAND_PS + pose!.lift);
+        const q = project(pose!.x + (co * a - si * b) * ISLAND_PS * big, pose!.y + (si * a + co * b) * ISLAND_PS * big, h * ISLAND_PS * big + pose!.lift);
         return [X(q.u), Y(q.v)];
       };
       const drawShadow = () => {
         if (!F || !pose || !at) return;
         if (night) landingLight(c, F.sprites.model, on, beamOf(pose, F.left));
-        const { shade } = F.sprites.get(pose.heading);
+        const shade = F.sprites.shade(pose.heading);
         c.globalAlpha = 1 / (1 + pose.lift * 0.08);
         put(shade.canvas, at.u - shade.cx * ps, at.v - shade.cy * ps + pose.lift * 0.35 * WK, shade.canvas.width, shade.canvas.height, ps);
         c.globalAlpha = 1;
       };
       const drawBody = () => {
         if (!F || !pose || !at) return;
-        const { body } = F.sprites.get(pose.heading);
-        put(body.canvas, at.u - body.cx * ps, at.v - body.cy * ps - pose.lift * WK, body.canvas.width, body.canvas.height, ps);
+        const body = F.sprites.body(pose);
+        put(body.canvas, at.u - body.cx * ps * big, at.v - body.cy * ps * big - pose.lift * WK, body.canvas.width, body.canvas.height, ps * big);
         if (night) nightLights(c, F.sprites.model, on, ZU * S, t);
+      };
+      /** Thin white trails from the wing tips, when the plane climbs or turns. */
+      const drawTrails = () => {
+        if (!F || !pose) return;
+        const { span, sweep, pos } = F.sprites.model.wing;
+        const back = F.sprites.model.length * (0.5 - pos) - sweep * span - 1.5;
+        c.lineCap = "round";
+        for (const sg of [-1, 1])
+          for (let i = 1; i < F.past.length; i++) {
+            const [a, b] = [F.past[i - 1], F.past[i]];
+            const q = b.pose;
+            const force = Math.min(1, Math.max(0, (q.lift - 14) / 10)) * Math.min(1, Math.abs(q.bank ?? 0) * 3.4 + Math.max(0, (q.pitch ?? 0) - 0.05) * 5);
+            const fade = 1 - (F.past[F.past.length - 1].t - b.t) / 1.1;
+            if (force < 0.05 || fade <= 0) continue;
+            const tip = (p: FlightPose) => {
+              const [co, si] = [Math.cos(p.heading), Math.sin(p.heading)];
+              const g = nearer(p.lift);
+              const w = span * Math.cos(p.bank ?? 0) * g;
+              const r = project(p.x + co * back * g - si * sg * w, p.y + si * back * g + co * sg * w, p.lift + (F.sprites.model.height * 0.3 - sg * span * Math.sin(p.bank ?? 0)) * g);
+              return [X(r.u), Y(r.v)] as const;
+            };
+            c.strokeStyle = `rgba(255,255,255,${(0.5 * force * fade * fade).toFixed(3)})`;
+            c.lineWidth = Math.max(1, (0.35 + (1 - fade) * 0.7) * WK * S);
+            c.beginPath();
+            c.moveTo(...tip(a.pose));
+            c.lineTo(...tip(q));
+            c.stroke();
+          }
+      };
+      /** A puff of smoke where the wheels touch the runway. */
+      const drawSmoke = () => {
+        if (!F?.smoke) return;
+        const age = t - F.smoke.t;
+        if (age > 1.6) return;
+        const { x: sx, y: sy, heading } = F.smoke.pose;
+        const [co, si] = [Math.cos(heading), Math.sin(heading)];
+        for (let i = 0; i < 28; i++) {
+          const born = (i >> 1) * 0.022;
+          const e = (age - born) / 1.1;
+          if (e <= 0 || e >= 1) continue;
+          const [a, b] = [(i >> 1) * 1.7 - e * 6 + (hashN(i + 3) - 0.5) * 3, (i % 2 ? 1 : -1) * (1.5 + e * 2.6) + (hashN(i) - 0.5) * 2.2];
+          const q = project(sx + co * a - si * b, sy + si * a + co * b, 0.6 + e * 3.4);
+          c.globalAlpha = 0.42 * (1 - e) ** 1.5;
+          const [px, py, pr] = [X(q.u), Y(q.v), (1.2 + e * (3.4 + hashN(i + 5) * 3)) * WK * S];
+          const soft = c.createRadialGradient(px, py, 0, px, py, pr);
+          soft.addColorStop(0, "rgba(240,243,246,1)");
+          soft.addColorStop(0.45, "rgba(232,236,240,.6)");
+          soft.addColorStop(1, "rgba(225,230,235,0)");
+          c.fillStyle = soft;
+          c.beginPath();
+          c.arc(px, py, pr, 0, Math.PI * 2);
+          c.fill();
+        }
+        c.globalAlpha = 1;
+      };
+      /** Clouds with their shadow. `over`: the ones higher than the plane. */
+      const drawClouds = (over: boolean) => {
+        if (!F || !pose) return;
+        const show = ease((pose.lift - 11) / 16);
+        if (show <= 0) return;
+        for (const q of F.clouds) {
+          if (q.h > pose.lift !== over) continue;
+          const pic = F.pics[q.pic];
+          const [w, h] = [pic.width * q.size, pic.height * q.size];
+          const x0 = q.x + t * 2.2;
+          if (!over) {
+            const g = project(x0 + 10, q.y + 10);
+            c.globalAlpha = 0.13 * show;
+            c.fillStyle = "#0c2238";
+            c.beginPath();
+            c.ellipse(X(g.u), Y(g.v), w * 0.42 * S, w * 0.15 * S, 0, 0, Math.PI * 2);
+            c.fill();
+          }
+          const p = project(x0, q.y, q.h);
+          c.globalAlpha = show * (over ? 0.5 : 0.94);
+          put(pic, p.u - w / 2, p.v - h / 2, pic.width, pic.height, q.size);
+        }
+        c.globalAlpha = 1;
       };
       let shadowDone = false;
       let highs: { lift: number; body: () => void }[] = [];
@@ -374,14 +485,15 @@ export default function WorldMap({ airports, plane, flight, onArrived, onPick, s
       const zoneI = zoneAt ? order.filter((p) => p.y + p.geo.height < zoneAt.y + zoneAt.h).length : -1;
       order.forEach((p, i) => {
         if (i === zoneI) zoneTurn();
-        const hi = F && (F.from?.p === p ? F.from : F.to?.p === p ? F.to : null);
+        const hi = F && (F.from?.p.a.username === p.a.username ? F.from : F.to?.p.a.username === p.a.username ? F.to : null);
         if (!hi || !pose) {
           put(p.canvas, p.x, p.y, p.geo.width, p.geo.height, 1);
           return;
         }
         const w = hi.ground.width;
         const h = hi.ground.height;
-        put(hi.ground, p.x, p.y, w, h, WK / FK);
+        const f = WK / hi.k;
+        put(hi.ground, hi.p.x, hi.p.y, w, h, f);
         // Position on this island: the plane goes between the layers behind and in front of it.
         const lx = pose.x - hi.world.x;
         const ly = pose.y - hi.world.y;
@@ -395,7 +507,7 @@ export default function WorldMap({ airports, plane, flight, onArrived, onPick, s
             drawBody();
             done = shadowDone = true;
           }
-          put(l.canvas, p.x, p.y, w, h, WK / FK);
+          put(l.canvas, hi.p.x + l.x * f, hi.p.y + l.y * f, l.canvas.width, l.canvas.height, f);
         }
         if (!done) {
           drawShadow();
@@ -408,13 +520,17 @@ export default function WorldMap({ airports, plane, flight, onArrived, onPick, s
       if (F && pose && !shadowDone) {
         drawShadow();
         highs.filter((h) => h.lift <= pose.lift).forEach((h) => h.body());
+        drawClouds(false);
+        drawTrails();
         drawBody();
         highs = highs.filter((h) => h.lift > pose.lift);
       }
       highs.forEach((h) => h.body());
+      drawSmoke();
+      drawClouds(true);
 
-      // Clouds drift over the map; during a flight they pass between you and the ground.
-      const cloudA = F && pose ? Math.min(1, pose.lift / 30) : 0.9;
+      // Clouds drift over the map; a flight has its own clouds.
+      const cloudA = F ? 0 : 0.9;
       if (cloudA > 0.02 && bounds) {
         c.globalAlpha = cloudA * (night ? 0.35 : 0.8);
         c.fillStyle = night ? "#8fa3cc" : "#ffffff";
@@ -488,18 +604,21 @@ export default function WorldMap({ airports, plane, flight, onArrived, onPick, s
     (async () => {
       const wait = () => new Promise((r) => setTimeout(r, 20));
       await wait();
-      const hi = (p: Placed, hide: string | null): Hi => {
-        const { ground, layers, geo } = renderIslandLayers(p.a.model, FK, { hide });
+      const hi = (p: Placed): Hi => {
+        const visitor = p.a.me ? null : { key: p.a.weekKey, id: getModel(plane.model, 1).id };
+        // As fine as the screen, but not too big a picture for the memory.
+        const k = Math.min(FK * Math.min(1.4, Math.max(1, window.devicePixelRatio || 1)), WK * Math.sqrt(14e6 / (p.geo.width * p.geo.height)));
+        const { ground, layers, geo } = renderIslandLayers(p.a.model, k, { hide: p.a.me ? p.a.weekKey : null, visitor });
         if (night) [ground, ...layers.map((l) => l.canvas)].forEach(dusk);
         // Offset of the island's units in the world: from its picture's place on the map.
-        const u = p.x + (geo.ox / FK) * WK;
-        const v = p.y + (geo.oy / FK) * WK;
-        return { p, ground, layers, world: { geo, x: v / WK + u / WK / 2, y: v / WK - u / WK / 2 } };
+        const u = p.x + (geo.ox / k) * WK;
+        const v = p.y + (geo.oy / k) * WK;
+        return { p, k, ground, layers, world: { geo, x: v / WK + u / WK / 2, y: v / WK - u / WK / 2 } };
       };
       const home = !!to?.a.me;
-      const A = from ? hi(from, from.a.me ? from.a.weekKey : null) : null;
+      const A = from ? hi(from) : null;
       await wait();
-      const B = to ? hi(to, home ? to.a.weekKey : null) : null;
+      const B = to ? hi(to) : null;
       await wait();
       let Z: HiZone | null = null;
       let traffic: ZoneTraffic | null = null;
@@ -516,21 +635,16 @@ export default function WorldMap({ airports, plane, flight, onArrived, onPick, s
         await wait();
       }
       if (stop) return;
-      const sprites = planeSprites(plane, Z ? ZONE_K : FK * ISLAND_PS, night);
+      const sprites = planeSprites(plane, ZONE_K, night);
       const m = sprites.model.length;
-      const start_ = A ? A.world : zoneStart(za!.plan, zn!.myGate, m, zoneOrigin(za!), ISLAND_PS);
-      const end_ = B ? B.world : zoneEnd(za!.plan, zn!.myGate, m, zoneOrigin(za!), ISLAND_PS);
-      let park = { x: 0, y: 0, ang: 0 };
-      if (B) {
-        const g = B.world.geo;
-        park = (home ? g.gates.find((q) => q.key === to!.a.weekKey) : null) ?? g.free ?? { x: (g.tarmac.x0 + g.tarmac.x1) / 2, y: g.tarmac.y1 - 20, ang: Math.PI / 2 };
-      }
-      const plan = planFlight(start_, end_, from?.a.me ? from.a.weekKey : "", sprites.size, park);
+      const start_ = A && from ? islandWays(A.world, from.a.weekKey, sprites.model.id, !from.a.me).start : zoneStart(za!.plan, zn!.myGate, m, zoneOrigin(za!), ISLAND_PS);
+      const end_ = B && to ? islandWays(B.world, to.a.weekKey, sprites.model.id, !home).end : zoneEnd(za!.plan, zn!.myGate, m, zoneOrigin(za!), ISLAND_PS);
+      const plan = planFlight(start_, end_);
       if (Z) {
         // The plane in every direction it will need, so nothing has to be drawn during the flight.
         let last = performance.now();
         for (let t = 0; t < plan.duration; t += 0.05) {
-          sprites.get(plan.at(t).heading);
+          sprites.body(plan.at(t));
           if (performance.now() - last > 30) {
             await wait();
             if (stop) return;
@@ -538,7 +652,12 @@ export default function WorldMap({ airports, plane, flight, onArrived, onPick, s
           }
         }
       }
-      film.current = { pose: plan.at(0), left: plan.duration, from: A, to: B, zone: Z, sprites };
+      /** Clouds stay over the water, so they never hide an island. */
+      const overSea = (x: number, y: number, h: number) => {
+        const q = project(x, y, h);
+        return placed.every((p) => Math.hypot((q.u - p.x - p.geo.width / 2) / (p.geo.width / 2 + 45), (q.v - p.y - p.geo.height / 2) / (p.geo.height / 2 + 30)) > 1);
+      };
+      film.current = { pose: plan.at(0), left: plan.duration, from: A, to: B, zone: Z, sprites, clouds: cloudsAlong(plan.at, plan.times.air, plan.times.landed, overSea), pics: cloudPictures(night), past: [], smoke: null };
 
       /*
        * Only one plane lands at the friends' zone at a time. After take-off mine
@@ -596,13 +715,13 @@ export default function WorldMap({ airports, plane, flight, onArrived, onPick, s
           leg.lift += (heightOf(queue.place - 1) - leg.lift) * (1 - Math.exp(-dt * 0.9));
           const pose = holdPose(circle, leg.angle + ((t - leg.from) * speed) / circle.r, leg.lift);
           if (!free) return { pose, left: 99 };
-          leg = { kind: "down", plan: planFromHold(pose, end_ as ReturnType<typeof zoneEnd>, circle.r, speed), from: t, angle: 0, lift: 0 };
+          leg = { kind: "down", plan: planFromHold(pose, end_, circle.r, speed), from: t, angle: 0, lift: 0 };
         }
         const s = t - leg.from;
         return { pose: leg.plan.at(s), left: leg.kind === "join" ? 99 : leg.plan.duration - s };
       };
       const small = Math.min(1, sizeRef.current.w / 1000);
-      const near = 3.4 * Math.max(0.6, small);
+      const near = 3.7 * Math.max(0.6, small);
       const start = { ...cam.current };
       const INTRO = 1.5;
       /** How close the camera is at second t. */
@@ -618,9 +737,9 @@ export default function WorldMap({ airports, plane, flight, onArrived, onPick, s
           [times.taxi, near],
           [times.taxi + 1.2, near * 0.8],
           [times.roll, near * 0.8],
-          [times.air + 0.4, near * 0.5],
-          [(times.air + times.landed) / 2, near * 0.28],
-          [times.landed - 0.4, near * 0.55],
+          [times.air + 0.6, near * 0.72],
+          [(times.air + times.landed) / 2, near * 0.6],
+          [times.landed - 0.8, near * 0.8],
           [times.arrive + 0.5, near * 0.8],
           [duration - 1.2, near],
           [duration, near * 1.45],
@@ -632,6 +751,7 @@ export default function WorldMap({ airports, plane, flight, onArrived, onPick, s
       const t0 = performance.now();
       let phase = "";
       let last = t0;
+      let up = false;
       const loop = (now: number) => {
         const s = (now - t0) / 1000;
         const dt = Math.min(0.1, (now - last) / 1000);
@@ -641,7 +761,15 @@ export default function WorldMap({ airports, plane, flight, onArrived, onPick, s
         // My part of the building grows when I touch the runway, and goes when I take off.
         if (p.lift > 0.05) flown = true;
         if (mine) mine.down = toZone ? mine.down || (flown && p.lift < 0.05) : mine.down && p.lift < 0.05;
-        Object.assign(film.current!, { pose: p, left });
+        const fm = film.current!;
+        if (p.lift > 2) up = true;
+        else if (up && p.lift < 0.05) {
+          up = false;
+          fm.smoke = { t: now / 1000, pose: p };
+        }
+        fm.past.push({ t: now / 1000, pose: p });
+        while (fm.past[0].t < now / 1000 - 1.1) fm.past.shift();
+        Object.assign(fm, { pose: p, left });
         if (traffic && Z) {
           const seen = traffic.tick(now / 1000, leg.kind === "down" || (leg.kind === "plan" && t >= decide));
           guests = seen.guests;

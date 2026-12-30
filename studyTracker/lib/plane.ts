@@ -34,7 +34,7 @@ type P3 = [number, number, number];
 /** Height of the fuselage bottom above the ground (top of the landing gear). */
 export const planeZ = (m: PlaneModel) => (m.holiday === "summer" ? 1.6 : m.engines.kind === "nose-prop" ? 0.55 : m.wing.mount === "high" ? 0.75 : 1.05);
 
-const isLight = (m: PlaneModel) => m.engines.kind === "nose-prop";
+export const isLight = (m: PlaneModel) => m.engines.kind === "nose-prop";
 const isWide = (m: PlaneModel) => m.width >= 2.6;
 /** Tail-wheel light planes (Cub, biplane). */
 const tailDragger = (m: PlaneModel) => isLight(m) && m.windows === false;

@@ -7,6 +7,7 @@
  */
 import { ISLANDS, type IslandShape, type Spot } from "@/config/islands";
 import type { P2 } from "./iso";
+import type { Field } from "./taxiways";
 
 export type IslandId = { shape: number; seed: number };
 export type RunwayPlace = { x0: number; x1: number; y0: number; y1: number; along: "x" | "y" };
@@ -14,9 +15,7 @@ export type Contour = P2[];
 export type Land = {
   shape: IslandShape;
   runways: RunwayPlace[];
-  /** Taxiway between the runway and the apron. */
-  link: number;
-  /** Channel under the taxiway (strait islands): from y to y. */
+  /** Channel under the taxiways (strait islands): from y to y. */
   strait: [number, number] | null;
   tower: P2;
   /** Extra taxiways, as centre lines. */
@@ -127,19 +126,20 @@ const cache = new Map<string, Land>();
 
 /**
  * The island for `room` (circles that must be flat land: hubs, satellites and
- * their planes). `terminals`: how many are open.
+ * their planes). `terminals`: how many are open. `field`: the first runway, and
+ * the taxiways that need land under them (see lib/taxiways.ts).
  */
-export function makeLand(id: IslandId, hub: P2, room: Disc[], terminals: number): Land {
-  const key = JSON.stringify([id, hub, room.map((d) => [d.x, d.y, d.r].map(Math.round)), terminals]);
+export function makeLand(id: IslandId, room: Disc[], terminals: number, field: Field): Land {
+  const key = JSON.stringify([id, room.map((d) => [d.x, d.y, d.r].map(Math.round)), terminals, field.ry, field.x0, field.x1, field.hubs, field.r]);
   const known = cache.get(key);
   if (known) return known;
-  const land = build(id, hub, room, terminals);
+  const land = build(id, room, terminals, field);
   if (cache.size > 40) cache.delete(cache.keys().next().value!);
   cache.set(key, land);
   return land;
 }
 
-function build(id: IslandId, hub: P2, room: Disc[], terminals: number): Land {
+function build(id: IslandId, room: Disc[], terminals: number, field: Field): Land {
   const shape = ISLANDS[((id.shape % ISLANDS.length) + ISLANDS.length) % ISLANDS.length];
   const seed = id.seed;
   const X0 = Math.min(...room.map((d) => d.x - d.r));
@@ -148,11 +148,10 @@ function build(id: IslandId, hub: P2, room: Disc[], terminals: number): Land {
   const Y1 = Math.max(...room.map((d) => d.y + d.r));
 
   /* Runways: the first behind the terminals. It gets longer with each terminal. */
-  const ry = Y0 - (shape.strait ? 32 : 12);
-  const first: RunwayPlace = { x0: X0 + 2, x1: Math.min(X1 - 2, X0 + 126 + (terminals - 1) * 50), y0: ry - RUNWAY_HALF, y1: ry + RUNWAY_HALF, along: "x" };
+  const { ry, tower } = field;
+  const first: RunwayPlace = { x0: field.x0, x1: field.x1, y0: ry - RUNWAY_HALF, y1: ry + RUNWAY_HALF, along: "x" };
   const runways = [first];
   const roads: [P2, P2][] = [];
-  const link = hub[0] - 25;
   if (terminals >= 2) {
     if (shape.second === "parallel") {
       const y = ry - 27;
@@ -164,11 +163,10 @@ function build(id: IslandId, hub: P2, room: Disc[], terminals: number): Land {
       roads.push([[x, ry + 20], [x, ry]], [[x, ry], [first.x0 + 4, ry]]);
     }
   }
-  const tower: P2 = [link + 32, ry - 12];
 
   const bx0 = Math.min(X0, ...runways.map((r) => r.x0));
   const bx1 = Math.max(X1, ...runways.map((r) => r.x1));
-  const by0 = Math.min(...runways.map((r) => r.y0));
+  const by0 = Math.min(Y0, ...runways.map((r) => r.y0));
   const by1 = Y1;
   const mx = (bx0 + bx1) / 2;
   const my = (by0 + by1) / 2;
@@ -187,28 +185,43 @@ function build(id: IslandId, hub: P2, room: Disc[], terminals: number): Land {
   const sy0 = ry + RUNWAY_HALF + 6;
   const sy1 = Y0 - 3;
   const channel = (x: number, y: number) => {
-    const mid = (sy0 + sy1) / 2 + Math.sin(x / 31 + seed) * 2 + ((x - link) / 90) ** 2 * 2;
-    return 5.5 + Math.min(16, Math.abs(x - link) * 0.05) - Math.abs(y - mid);
+    const mid = (sy0 + sy1) / 2 + Math.sin(x / 31 + seed) * 2 + Math.min(3, ((x - mx) / 90) ** 2 * 2);
+    return 5.5 + Math.min(3, Math.abs(x - mx) * 0.05) - Math.abs(y - mid);
   };
 
+  // No holes between two runways side by side.
+  const between: RunwayPlace | null = runways[1]?.along === "x" ? { ...first, x0: runways[1].x0, y0: runways[1].y1, y1: first.y0 } : null;
+  // No holes between the terminals, nor between them and the runway.
+  const { hubs } = field;
+  const middle: RunwayPlace = { x0: first.x0, x1: Math.max(first.x1, ...hubs.map((h) => h[0])), y0: shape.strait ? hubs[0][1] - field.r : ry, y1: hubs[0][1], along: "x" };
+  const taxiways = (x: number, y: number) => {
+    let d = 1e9;
+    for (const p of field.ways) d = Math.min(d, (x - p[0]) ** 2 + (y - p[1]) ** 2);
+    return Math.sqrt(d) - 9;
+  };
   const at = (x: number, y: number) => {
     // What the airport needs.
     let need = 1e9;
     for (const d of room) need = Math.min(need, Math.hypot(x - d.x, y - d.y) - d.r);
+    for (let i = 1; i < hubs.length; i++) for (let j = 0; j < i; j++) need = Math.min(need, capsule(x, y, hubs[i], hubs[j], field.r, field.r));
+    need = Math.min(need, rect(x, y, middle, 0));
     let strip = 1e9;
     for (const r of runways) strip = Math.min(strip, rect(x, y, r, 0));
+    if (between) strip = Math.min(strip, rect(x, y, between, 0));
     for (const [a, b] of roads) strip = Math.min(strip, capsule(x, y, a, b, 4, 4));
     strip = Math.min(strip, Math.hypot(x - tower[0], y - tower[1]) - 4);
-    const road = capsule(x, y, [link, ry], [link, hub[1] - 25], 6, 6);
+    // Deep inside the airport the taxiways change nothing.
+    const ways = need < -24 ? 1e9 : taxiways(x, y);
     const w = wobble(x, y);
     // The shape: soft land around it, more land, bays.
-    let f = smin(smin(need, strip, shape.strait ? 6 : 26), road, 16) - shape.margin;
+    let f = smin(smin(need, strip, shape.strait ? 6 : 26), ways, 16) - shape.margin;
     for (const [a, b, r0, r1] of extra) f = smin(f, capsule(x, y, a, b, r0, r1), 16);
     f -= w * shape.rough;
     for (const [a, b, r0, r1] of bays) f = Math.max(f, -capsule(x, y, a, b, r0, r1) - w * 2);
     f = Math.min(f, need - 2, strip - 4);
-    if (shape.strait) f = Math.max(f, channel(x, y));
-    else f = Math.min(f, road - 3);
+    f = Math.min(f, ways - 3);
+    // The channel never cuts into the ground of the airport. The taxiways cross it on bridges.
+    if (shape.strait) f = Math.max(f, Math.min(channel(x, y), Math.min(need, strip) + 1));
     for (const i of islets) f = Math.min(f, Math.hypot(x - i.at[0], y - i.at[1]) - i.r - w * Math.min(8, i.r * 0.45));
     return f;
   };
@@ -224,14 +237,21 @@ function build(id: IslandId, hub: P2, room: Disc[], terminals: number): Land {
   // Beaches: low sand in front of the land, on parts of the coast.
   const sand = (x: number, y: number) => {
     const b = shape.beach * 1.5 - 0.75 + noise(x / 27, y / 27, seed + 31);
-    return at(x, y) - Math.max(0, Math.min(1, b * 3)) * 6;
+    return grid(x, y) - Math.max(0, Math.min(1, b * 3)) * 6;
   };
   const S = 2;
-  const coast = contours(at, area, S);
+  // The four contours look at the same spots: each is worked out once.
+  const cols = Math.ceil((area.x1 - area.x0) / S) + 2;
+  const known = new Float32Array(cols * (Math.ceil((area.y1 - area.y0) / S) + 2)).fill(NaN);
+  const grid = (x: number, y: number) => {
+    const i = Math.round((y - area.y0) / S) * cols + Math.round((x - area.x0) / S);
+    return Number.isNaN(known[i]) ? (known[i] = at(x, y)) : known[i];
+  };
+  const coast = contours(grid, area, S);
   const beach = shape.beach > 0 ? contours((x, y) => sand(x, y) + 0.1, area, S) : [];
   const foam = contours((x, y) => sand(x, y) - 2, area, S);
   const shallow = contours((x, y) => sand(x, y) - 7 - noise(x / 14, y / 14, seed + 5) * 2.5, area, S);
   const pts = foam.flat();
   const box = { x0: Math.min(...pts.map((p) => p[0])), x1: Math.max(...pts.map((p) => p[0])), y0: Math.min(...pts.map((p) => p[1])), y1: Math.max(...pts.map((p) => p[1])) };
-  return { shape, runways, link, strait: shape.strait ? [sy0 - 4, sy1 + 4] : null, tower, roads, coast, beach, foam, shallow, box, at, spot };
+  return { shape, runways, strait: shape.strait ? [sy0 - 4, sy1 + 4] : null, tower, roads, coast, beach, foam, shallow, box, at, spot };
 }

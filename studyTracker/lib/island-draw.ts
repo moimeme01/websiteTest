@@ -81,13 +81,21 @@ export function drawLand(s: Iso, land: Land) {
   }
 }
 
-/** Taxiway bridge over the strait. */
-export function drawBridge(s: Iso, land: Land) {
-  if (!land.strait) return;
-  const [y0, y1] = land.strait;
-  const x = land.link;
-  for (let y = y0 + 4; y < y1 - 2; y += 5) s.box(x - 5, y, x + 6.4, y + 1.4, -SLAB, -1.4, [150, 154, 160], [130, 134, 140], [108, 112, 120]);
-  s.box(x - 6.4, y0, x + 6.4, y1, -1.6, 0, [186, 190, 194], [150, 154, 160], [124, 128, 136]);
+/** Taxiway bridges over the strait: one under each of these lines. */
+export function drawBridges(s: Iso, land: Land, lines: P2[][]) {
+  for (const line of lines) {
+    // A point every 3 units, on the part over the water.
+    const steps = line.filter((_, i) => i % 4 === 0);
+    const wet = steps.map(([x, y]) => land.at(x, y) > -4);
+    const over = steps.filter((_, i) => wet[i - 1] || wet[i] || wet[i + 1]);
+    const parts = over.slice(1).map((b, i) => ({ a: over[i], b })).sort((p, q) => p.a[0] + p.a[1] - q.a[0] - q.a[1]);
+    const piece = ({ a, b }: { a: P2; b: P2 }, half: number) => frame(a[0], a[1], Math.atan2(b[1] - a[1], b[0] - a[0])).rect(-0.3, Math.hypot(b[0] - a[0], b[1] - a[1]) + 0.3, -half, half);
+    parts.forEach((p, i) => i % 2 === 0 && s.prism(piece({ a: p.a, b: [p.a[0] + (p.b[0] - p.a[0]) / 2, p.a[1] + (p.b[1] - p.a[1]) / 2] }, 5.4), -SLAB, -1.4, [150, 154, 160], [130, 134, 140], [108, 112, 120]));
+    for (const p of parts) s.prism(piece(p, 6.6), -1.6, 0, [186, 190, 194], [150, 154, 160], [124, 128, 136]);
+    // The roadway, on top of every piece.
+    for (const p of parts) s.flat(piece(p, 6.6), 0, [186, 190, 194]);
+    for (const p of parts) s.flat(piece(p, 5.2), 0.005, C.tarmac);
+  }
 }
 
 export function drawRunway(s: Iso, r: RunwayPlace) {

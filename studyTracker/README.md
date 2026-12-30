@@ -84,7 +84,7 @@ npm run reset-password -- your-username
 ## Friends and the world map
 
 **Friends** in the menu opens the world map. Add someone by username; once they accept, their island appears. Click
-it and your plane of the week taxis, takes off, lands there and parks at the next gate. Messages show above both planes
+it and your plane of the week follows the yellow lines to the runway, takes off, lands there and parks at a free stand near your friend's plane. Messages show above both planes
 and whoever has a session running gets a yellow follow-me car next to their plane, with the live timer on its board. On the map, each island shows the running timer, or the hours of today. The friend sees your plane next to theirs on their
 dashboard. Friends see your airport, planes and hours, never your notes. While you study, they also see the course and the activity you
 chose: on the roof panel above your gate, on the map and in the friends list. The car, and the course with the activity,
@@ -175,6 +175,9 @@ The app is served under `/studyTracker`. To change that, see `config/base-path.t
 - The current week's gate shows the plane you have reached so far, finished and painted. It takes off on Sunday at 23:59, or earlier if you use **End week early**.
 - The Airport page only shows what you have built: the weeks since your first session, up to this week. Other terminals and future satellites stay hidden until their first week arrives. The view fits the island automatically.
 - Every account has its own island: one of the 14 shapes of `config/islands.ts`, drawn at random when the account is created (the shapes the fewest people have come first), and kept for good. The land has room for all the terminals that are open. It only gets bigger when a new terminal opens; from the second terminal on there is a second runway.
+- One yellow line leaves the runway, goes around every terminal (one way, see the white arrows) and comes back to the runway. It splits only in front of each gate. The second terminal stands next to the first one and the third closes a triangle. `lib/taxiways.ts` works all of it out from the real size of the planes: the satellites move out until every plane reaches its gate without touching another one.
+- Planes leave the ground well before the end of the runway and touch down after its start (`climbAt` in `lib/flight.ts`).
+  In the air the plane tilts, folds its wheels and flies between clouds (`lib/flight-film.ts`).
 - Zoom with the + / − buttons (or Ctrl/⌘ + scroll, or a pinch), drag to move around, and press the frame button to fit everything again.
 
 ## Dashboard: your gate
@@ -356,9 +359,11 @@ lib/gate-swap.ts     the film when a bigger plane takes the gate
 lib/departure.ts     the departure that opens a new week
 lib/recap.ts         the numbers of a finished week (recap-demo.ts: invented ones for the Admin page)
 lib/island.ts        the land: coast, beaches, runways (config/islands.ts holds the shapes)
+lib/taxiways.ts      where terminals and gates stand, the yellow lines, and the room between planes
 lib/island-draw.ts   draws the land and its sights (volcano, villages, boats, trees)
 lib/studying.ts      the follow-me car of whoever is studying
 lib/flight.ts        the path and speed of the flight between two islands
+lib/flight-film.ts   the look of the flight: the tilted plane, its shadow and the clouds
 lib/friends-zone.ts  who shares the friends' zone, at which gate, and who lands first
 lib/zone-chat.ts     the tower radio of the zone (people-colors.ts: one colour per person)
 lib/zone-center.ts   the pavilions and the campfire, which grow with the people

@@ -55,6 +55,34 @@ const one = (name: string) => [{ name }];
 
 export const VERSIONS: Version[] = [
   {
+    version: "4.2",
+    previous: "4.1",
+    title: "Yellow routes on your island",
+    features: [
+      {
+        title: "Yellow routes, from the runway to each gate",
+        tab: "Yellow routes",
+        text: "One yellow line leaves the runway, goes around the terminal and comes back to the runway. It only splits in front of each gate. The satellites are wider, the planes have more room, and every plane follows the arrows without touching another one.",
+        examples: one("routes"),
+        href: { label: "See my airport", to: "/airport" },
+      },
+      {
+        title: "A flight that looks real",
+        tab: "The flight",
+        text: "The flight is drawn sharp and closer. The plane lifts its nose at take-off, leans in the turns, folds its wheels and flies between real clouds. It leaves the ground before the end of the runway and lands after its start, also at the friends' zone.",
+        examples: one("flight"),
+        href: { label: "Fly to a friend", to: "/world" },
+      },
+      {
+        title: "Terminals in a triangle",
+        tab: "Terminals",
+        text: "The second terminal opens next to the first one, and the third closes a triangle. One yellow line goes around all of them.",
+        examples: one("terminals"),
+      },
+    ],
+    also: ["Your plane no longer stays at its gate while it is flying.", "On the two islands with a strait, each yellow line crosses the water on its own bridge.", "The volcano and one mountain moved, so they no longer stand in the way of the planes."],
+  },
+  {
     version: "4.1",
     previous: "4.0",
     title: "Talk at the friends' zone",
