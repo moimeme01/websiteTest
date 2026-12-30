@@ -60,6 +60,12 @@ export const VERSIONS: Version[] = [
     title: "Talk at the friends' zone",
     features: [
       {
+        title: "Back to the dashboard from the campfire (4.1.1)",
+        tab: "Dashboard button",
+        text: "At the friends' zone, press Dashboard or Esc to see all your pages again. Your session goes on and your plane stays there. The button with the four corners, at the top right of each page, brings you back.",
+        examples: one("dashboard"),
+      },
+      {
         title: "The tower radio",
         tab: "Tower radio",
         text: "Everybody at the friends' zone hears you on the tower radio, and your words appear over your plane. Each person has one colour: on the radio, over their plane, and by the campfire. You only hear what is said while you are there.",

@@ -160,6 +160,11 @@ export function zoneState(uid: number): ZoneState {
 
 export const inZone = (uid: number) => present().some((r) => r.user_id === uid);
 
+/** The app is open on another page: my plane waits at its gate. */
+export function keepAtZone(uid: number) {
+  db().prepare("UPDATE zone SET until = MAX(until, ?) WHERE user_id = ? AND arrived = 1 AND owner IS NULL").run(Date.now() + STAY_MS, uid);
+}
+
 /** Take off to the zone (`arrived` false), or land there. `stay`: only if my plane is still there. */
 export function joinZone(me: User, arrived: boolean, stay = false) {
   db()

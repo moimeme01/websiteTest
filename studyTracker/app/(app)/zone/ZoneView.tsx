@@ -6,6 +6,7 @@ import TowerRadio from "@/components/TowerRadio";
 import ZoneCanvas from "@/components/ZoneCanvas";
 import { StartButton } from "@/components/SessionControls";
 import { useTimer } from "@/components/TimerProvider";
+import { useSocial } from "@/components/SocialProvider";
 import { useNight } from "@/components/useNight";
 import { takeZoneJob } from "@/components/StartChoice";
 import { api } from "@/lib/client";
@@ -22,6 +23,9 @@ const SOON_MS = 1500;
 
 /** What somebody said stays over their plane this long. */
 const BUBBLE_MS = 25_000;
+
+/** The newest message seen on the radio, kept while you look at the dashboard. */
+let readUpTo = 0;
 
 /** Under the scene: who is here, and how you know them. */
 function Who({ m, onAsk }: { m: ZoneMember; onAsk: (m: ZoneMember) => Promise<void> }) {
@@ -52,7 +56,8 @@ function Who({ m, onAsk }: { m: ZoneMember; onAsk: (m: ZoneMember) => Promise<vo
 
 export default function ZoneView({ me, first, landed, start }: { me: WorldAirport; first: ZoneState; landed: boolean; /** Start the session chosen before take-off. */ start: boolean }) {
   const router = useRouter();
-  const { timer, elapsed, busy, act, myStatus } = useTimer();
+  const { timer, elapsed, busy, act, myStatus, fly } = useTimer();
+  const { reload: reloadSocial } = useSocial();
   const { night, known } = useNight();
   const [state, setState] = useState(first);
   const [home, setHome] = useState(false);
@@ -61,7 +66,7 @@ export default function ZoneView({ me, first, landed, start }: { me: WorldAirpor
   const [talking, setTalking] = useState<string[]>([]);
   const [radio, setRadio] = useState(true);
   /** The newest message seen while the radio was open. */
-  const [read, setRead] = useState(0);
+  const [read, setRead] = useState(readUpTo);
   const [chatError, setChatError] = useState("");
   const gone = useRef(false);
   const active = timer.state === "running" || timer.state === "paused";
@@ -103,7 +108,7 @@ export default function ZoneView({ me, first, landed, start }: { me: WorldAirpor
   };
   const newest = chat[chat.length - 1]?.id ?? 0;
   useEffect(() => {
-    if (radio) setRead(newest);
+    if (radio && newest) setRead((readUpTo = newest));
   }, [radio, newest]);
   /** The last thing each person said, for the bubble over their plane. (Every answer of the server draws this page again.) */
   const says = useMemo(() => {
@@ -138,11 +143,28 @@ export default function ZoneView({ me, first, landed, start }: { me: WorldAirpor
     };
   }, [call, home, timer.state, timer.id, timer.job, soonLand]);
 
+  /** To the dashboard and the other pages, as in focus mode. My plane stays here and the session goes on. */
+  const toDashboard = useCallback(() => {
+    reloadSocial(); // the button that leads back here must know where my plane is
+    fly("out", "/");
+  }, [fly, reloadSocial]);
+  useEffect(() => {
+    if (home) return;
+    const onKey = (e: KeyboardEvent) => {
+      // Not while you write on the radio, and a window that is open comes first.
+      if (e.key !== "Escape" || (e.target as HTMLElement).closest?.("input, textarea") || document.querySelector(".overlay, .zone .pass")) return;
+      toDashboard();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [home, toDashboard]);
+
   const flyHome = async () => {
     gone.current = true;
     try {
       await api("/api/zone", "POST", { leave: true });
       setHome(true);
+      reloadSocial();
     } catch (e) {
       gone.current = false;
       setError((e as Error).message);
@@ -197,6 +219,9 @@ export default function ZoneView({ me, first, landed, start }: { me: WorldAirpor
           ) : (
             <StartButton here />
           )}
+          <button type="button" className="btn ghost sm" onClick={toDashboard}>
+            Dashboard <span className="lbl">Esc</span>
+          </button>
         </div>
       </header>
       {error && (

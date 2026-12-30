@@ -13,7 +13,7 @@ import { demoReply, refreshDemo } from "./demo";
 import { dayKey, startOfDay, weekStart } from "./time";
 import type { IsoModel } from "./iso";
 import type { WarTag } from "./war";
-import { inZone, leaveZone } from "./friends-zone";
+import { inZone, keepAtZone, leaveZone } from "./friends-zone";
 
 /** Someone's plane of the week, ready for the gate scene. */
 export type GatePlane = {
@@ -315,5 +315,7 @@ export function pulse(uid: number): { /** Friends with an account, example ones 
   const n = (db().prepare("SELECT COUNT(*) n FROM friendships f JOIN users u ON u.id = f.from_id WHERE f.to_id = ? AND f.accepted = 0 AND u.disabled = 0").get(uid) as { n: number }).n;
   const incoming = guestsOf(uid, false).map((u) => ({ username: u.username, name: u.name, demo: !!u.is_demo }));
   const friends = (db().prepare(`SELECT COUNT(*) n FROM friendships f JOIN users u ON u.id = CASE WHEN f.from_id = @uid THEN f.to_id ELSE f.from_id END WHERE f.accepted = 1 AND (f.from_id = @uid OR f.to_id = @uid) AND u.disabled = 0 AND ${visibleUser()}`).get({ uid }) as { n: number }).n;
-  return { friends, inZone: inZone(uid), requests: n, incoming, studying: studyStarts(uid), visitors: visitorsOf(uid).map((u) => ({ username: u.username, name: u.name, demo: !!u.is_demo, plane: travelPlane(u.id), status: statusOf(u) })) };
+  const zone = inZone(uid);
+  if (zone) keepAtZone(uid);
+  return { friends, inZone: zone, requests: n, incoming, studying: studyStarts(uid), visitors: visitorsOf(uid).map((u) => ({ username: u.username, name: u.name, demo: !!u.is_demo, plane: travelPlane(u.id), status: statusOf(u) })) };
 }

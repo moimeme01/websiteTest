@@ -113,6 +113,9 @@ coloured flame each (`lib/zone-center.ts`). A part grows when its plane touches 
 Only one plane moves at a time, so planes never meet (`lib/zone-traffic.ts`). When several people arrive together, the
 server clears one to land (`askToLand` in `lib/friends-zone.ts`) and the others circle over the zone until it is their turn.
 
+**Dashboard** (or Esc) at the zone shows the other pages again. Your plane stays at its gate while the app is open or your
+session runs, and the button with the four corners at the top right of each page takes you back.
+
 Everybody at the zone, or on the way to it, hears the **tower radio** (`lib/zone-chat.ts`). Like a real voice, a message only
 reaches the people who are there at that moment. Each gate has its own colour (`lib/people-colors.ts`), used on the radio,
 over the plane, on the rug and in the fire.

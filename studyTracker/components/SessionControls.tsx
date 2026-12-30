@@ -5,6 +5,7 @@ import BoardingPass, { TicketIcon } from "./BoardingPass";
 import { useTimer } from "./TimerProvider";
 import StartChoice, { keepZoneJob } from "./StartChoice";
 import { useSocial } from "./SocialProvider";
+import { api } from "@/lib/client";
 import { fmtClock } from "@/lib/time";
 import type { Job } from "@/lib/job";
 
@@ -24,7 +25,7 @@ export function PlayIcon() {
  */
 export function StartButton({ here = false }: { here?: boolean }) {
   const { timer, busy, act } = useTimer();
-  const { friends, inZone } = useSocial();
+  const { friends, inZone, reload } = useSocial();
   const router = useRouter();
   const [open, setOpen] = useState(false);
   /** Asking where to study, with this course and activity. */
@@ -53,8 +54,10 @@ export function StartButton({ here = false }: { here?: boolean }) {
       {where && (
         <StartChoice
           onClose={() => setWhere(null)}
-          onAlone={() => {
+          onAlone={async () => {
             setWhere(null);
+            // A plane is only in one place: it leaves the friends' zone for the hangar.
+            if (inZone) await api("/api/zone", "POST", { leave: true }).then(reload, () => {});
             act("start", 0, where.job);
           }}
           onFriends={() => {
@@ -68,12 +71,31 @@ export function StartButton({ here = false }: { here?: boolean }) {
   );
 }
 
-export default function SessionControls({ showFocus = true }: { showFocus?: boolean }) {
-  const { timer, elapsed, busy, act, fly } = useTimer();
+/** Hides the panels: back to the friends' zone when my plane is there, else to the construction site. */
+function FullViewButton() {
+  const { fly } = useTimer();
   const { inZone } = useSocial();
-  const router = useRouter();
+  return (
+    <button type="button" className="icon-btn" onClick={() => fly("in", inZone ? "/zone" : "/focus")} aria-label={inZone ? "Back to the friends' zone" : "Open the construction site (focus mode)"} title={inZone ? "Friends' zone" : "Focus mode"}>
+      <svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true" fill="none" stroke="#1d1d1b" strokeWidth="2">
+        <path d="M1 6V1h5M12 1h5v5M17 12v5h-5M6 17H1v-5" />
+      </svg>
+    </button>
+  );
+}
+
+export default function SessionControls({ showFocus = true }: { showFocus?: boolean }) {
+  const { timer, elapsed, busy, act } = useTimer();
+  const { inZone } = useSocial();
   if (timer.state === "idle" || timer.state === "stopped") {
-    return <StartButton />;
+    // My plane can be at the friends' zone without a session: the way back stays.
+    if (!inZone || !showFocus) return <StartButton />;
+    return (
+      <div className="row">
+        <StartButton />
+        <FullViewButton />
+      </div>
+    );
   }
   const paused = timer.state === "paused";
   return (
@@ -88,13 +110,7 @@ export default function SessionControls({ showFocus = true }: { showFocus?: bool
       <button type="button" className="btn" onClick={() => act("stop")} disabled={busy}>
         Stop &amp; save
       </button>
-      {showFocus && (
-        <button type="button" className="icon-btn" onClick={() => (inZone ? router.push("/zone") : fly("in", "/focus"))} aria-label={inZone ? "Back to the friends' zone" : "Open the construction site (focus mode)"} title={inZone ? "Friends' zone" : "Focus mode"}>
-          <svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true" fill="none" stroke="#1d1d1b" strokeWidth="2">
-            <path d="M1 6V1h5M12 1h5v5M17 12v5h-5M6 17H1v-5" />
-          </svg>
-        </button>
-      )}
+      {showFocus && <FullViewButton />}
     </div>
   );
 }
