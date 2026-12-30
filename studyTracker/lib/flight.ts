@@ -24,35 +24,50 @@ const segDist = (p: P2, a: P2, b: P2) => {
   const t = Math.max(0, Math.min(1, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / (dx * dx + dy * dy || 1)));
   return dist(p, [a[0] + dx * t, a[1] + dy * t]);
 };
+const inside = (g: IslandGeo, p: P2): P2 => [Math.max(g.tarmac.x0 + 5, Math.min(g.tarmac.x1 - 5, p[0])), Math.max(g.tarmac.y0 + 5, Math.min(g.tarmac.y1 - 5, p[1]))];
 const wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
 const smooth = (t: number) => (t <= 0 ? 0 : t >= 1 ? 1 : t * t * (3 - 2 * t));
 
+type ParkedPlane = { nose: P2; tail: P2; root: P2; left: P2; right: P2 };
+/** Planes at the gates: their body, and a line along each wing. */
+function parkedOn(geo: IslandGeo, ignore: string | null): ParkedPlane[] {
+  return geo.gates.flatMap((g) => {
+    if (g.key === ignore) return [];
+    const [co, si] = [Math.cos(g.ang), Math.sin(g.ang)];
+    const at = (a: number, b: number): P2 => [g.x + co * a - si * b, g.y + si * a + co * b];
+    return [{ nose: at(0, 0), tail: at(g.length, 0), root: at(g.root, 0), left: at(g.tip, g.wing), right: at(g.tip, -g.wing) }];
+  });
+}
+/** From `p` to the nearest building or parked plane. */
+function clearance(geo: IslandGeo, parked: ParkedPlane[], p: P2) {
+  let d = 99;
+  for (const r of geo.round) d = Math.min(d, dist(p, [r.x, r.y]) - r.r);
+  for (const w of geo.walks) d = Math.min(d, segDist(p, w.a, w.b) - 1.5);
+  for (const g of parked) d = Math.min(d, segDist(p, g.nose, g.tail) - 2, segDist(p, g.root, g.left) - 1.5, segDist(p, g.root, g.right) - 1.5);
+  return d;
+}
+
 /** Taxi route on the tarmac (A* on a grid): around the buildings, and away from parked planes when it can. */
-export function taxiRoute(geo: IslandGeo, from: P2, to: P2, ignore: string | null): P2[] {
+export function taxiRoute(geo: IslandGeo, from: P2, to: P2, ignore: string | null, wing: number): P2[] {
   const S = 2.5;
-  const T = geo.tarmac;
+  // Up to the runway, and a little around the tarmac.
+  const T = { x0: geo.tarmac.x0 - 12, x1: geo.tarmac.x1 + 12, y0: Math.min(geo.tarmac.y0, geo.runway.y + 8), y1: geo.tarmac.y1 + 12 };
   const cols = Math.max(2, Math.floor((T.x1 - T.x0) / S));
   const rows = Math.max(2, Math.floor((T.y1 - T.y0) / S));
   const at = (i: number, j: number): P2 => [T.x0 + (i + 0.5) * S, T.y0 + (j + 0.5) * S];
   const cell = (p: P2): [number, number] => [Math.max(0, Math.min(cols - 1, Math.floor((p[0] - T.x0) / S))), Math.max(0, Math.min(rows - 1, Math.floor((p[1] - T.y0) / S)))];
+  const parked = parkedOn(geo, ignore);
   const cost = new Float64Array(cols * rows);
   for (let j = 0; j < rows; j++)
     for (let i = 0; i < cols; i++) {
       const p = at(i, j);
       let c = 1;
-      if (!geo.paved(p[0], p[1])) c += 400;
-      for (const r of geo.round) {
-        const d = dist(p, [r.x, r.y]) - r.r;
-        if (d < 3) c += 3000;
-        else if (d < 8) c += (8 - d) * 1.5;
-      }
-      for (const w of geo.walks) if (segDist(p, w.a, w.b) < 4) c += 3000;
-      for (const g of geo.gates) {
-        if (g.key === ignore) continue;
-        const d = segDist(p, [g.x, g.y], [g.x + Math.cos(g.ang) * g.length, g.y + Math.sin(g.ang) * g.length]);
-        if (d < 5) c += 25;
-        else if (d < 10) c += (10 - d) * 1.2;
-      }
+      // The wheels stay on the tarmac when they can. A wing may pass over the grass.
+      if (!geo.paved(p[0], p[1])) c += geo.dry(p[0], p[1]) ? 8 : 1500;
+      const d = clearance(geo, parked, p);
+      if (d < 3) c += 3000;
+      if (d < wing + 1.5) c += 60 + (wing + 1.5 - d) * 160;
+      else if (d < wing + 6) c += (wing + 6 - d) * 1.5;
       if (i === 0 || j === 0 || i === cols - 1 || j === rows - 1) c += 2;
       cost[j * cols + i] = c;
     }
@@ -139,36 +154,57 @@ function resample(path: P2[], step: number): P2[] {
   return out;
 }
 
-/** Plan the whole trip. `gateKey`: your week's gate on `from`; `length`: of your plane, in island units. */
-export function planFlight(from: PlacedGeo, to: PlacedGeo, gateKey: string, length: number, parkAt: { x: number; y: number; ang: number }): Flight {
+/** The end of a trip at the friends' zone (see lib/zone.ts), in world units: touch-down (rolling towards -x), the runway up to the exit, the taxi route to the gate. */
+export type ZoneEnd = { touch: P2; roll: P2[]; taxi: P2[] };
+/** The start of a trip there: pushed back to the ring, the taxi route, the runway (towards -x), and where the nose points at the gate. */
+export type ZoneStart = { push: P2[]; taxi: P2[]; roll: P2[]; heading: number };
+
+/** Plan the whole trip. `gateKey`: your week's gate on `from`; `length`, `wing`: of your plane (nose to tail, middle to wing tip), in island units. */
+export function planFlight(from: PlacedGeo | ZoneStart, to: PlacedGeo | ZoneEnd, gateKey: string, { length, wing }: { length: number; wing: number }, parkAt: { x: number; y: number; ang: number }): Flight {
   const pts: Pt[] = [];
   const add = (o: PlacedGeo, list: P2[], phase: Phase, v: number) => list.forEach(([x, y]) => pts.push({ x: x + o.x, y: y + o.y, lift: 0, v, phase }));
 
-  const A = from.geo;
-  const gate = A.gates.find((g) => g.key === gateKey) ?? A.free ?? { x: (A.tarmac.x0 + A.tarmac.x1) / 2, y: A.tarmac.y1 - 14, ang: Math.PI / 2 };
-  const out: P2 = [Math.cos(gate.ang), Math.sin(gate.ang)];
-  const along = (d: number): P2 => [gate.x + out[0] * d, gate.y + out[1] * d];
-  const inside = (g: IslandGeo, p: P2): P2 => [Math.max(g.tarmac.x0 + 5, Math.min(g.tarmac.x1 - 5, p[0])), Math.max(g.tarmac.y0 + 5, Math.min(g.tarmac.y1 - 5, p[1]))];
-  const c0 = along(length / 2);
-  // Not as far back when another building is behind.
-  let back = 10;
-  while (back > 2 && A.round.some((r) => dist(along(length / 2 + back), [r.x, r.y]) < r.r + 6)) back -= 1;
-  const c1 = inside(A, along(length / 2 + back));
+  let off: P2;
+  /** Take-off towards +x from your airport, towards -x from the zone. */
+  let dir = 1;
+  let heading0: number;
+  if ("push" in from) {
+    const plain = { x: 0, y: 0 } as PlacedGeo;
+    add(plain, resample(from.push, 1), "push", 9);
+    add(plain, resample(from.taxi, 1).slice(1), "taxi", 34);
+    add(plain, resample(from.roll, 1).slice(1), "roll", 95);
+    off = from.roll[from.roll.length - 1];
+    dir = -1;
+    heading0 = from.heading;
+  } else {
+    const A = from.geo;
+    const gate = A.gates.find((g) => g.key === gateKey) ?? A.free ?? { x: (A.tarmac.x0 + A.tarmac.x1) / 2, y: A.tarmac.y1 - 14, ang: Math.PI / 2 };
+    const out: P2 = [Math.cos(gate.ang), Math.sin(gate.ang)];
+    const along = (d: number): P2 => [gate.x + out[0] * d, gate.y + out[1] * d];
+    const c0 = along(length / 2);
+    // Far enough back to turn without a wing over the neighbours, or the best spot there is.
+    const others = parkedOn(A, gateKey);
+    const room = (d: number) => clearance(A, others, inside(A, along(length / 2 + d)));
+    let back = 8;
+    for (let d = 8; d <= 44 && room(back) < wing + 1.5; d += 1) if (room(d) > room(back) + 0.05) back = d;
+    const c1 = inside(A, along(length / 2 + back));
 
-  // 1. Pushed back from the gate, tail first.
-  add(from, resample([c0, c1], 1), "push", 9);
-  // 2. Taxi to the runway and line up.
-  const ry = A.runway.y;
-  const roll = Math.min(A.link + 46, A.runway.x1 - 6);
-  add(from, soften([...taxiRoute(A, c1, [A.link, A.tarmac.y0 + 4], gateKey), [A.link, ry + 7], [A.link + 3, ry + 1], [A.link + 9, ry]]).slice(1), "taxi", 34);
-  // 3. Take-off roll.
-  add(from, resample([[A.link + 9, ry], [roll, ry]], 1).slice(1), "roll", 95);
+    // 1. Pushed back from the gate, tail first.
+    add(from, resample([c0, c1], 1), "push", 9);
+    // 2. Taxi to the runway and line up.
+    const ry = A.runway.y;
+    const roll = Math.min(A.link + 46, A.runway.x1 - 6);
+    add(from, soften([...taxiRoute(A, c1, [A.link, ry + 10], gateKey, wing), [A.link, ry + 7], [A.link + 3, ry + 1], [A.link + 9, ry]]).slice(1), "taxi", 34);
+    // 3. Take-off roll.
+    add(from, resample([[A.link + 9, ry], [roll, ry]], 1).slice(1), "roll", 95);
+    off = [roll + from.x, ry + from.y];
+    heading0 = wrap(gate.ang + Math.PI);
+  }
 
   // 4. In the air: a curve from one runway to the other. Landing goes the other
   //    way along the runway, to stop near the taxiway.
-  const B = to.geo;
-  const touch: P2 = [B.runway.x1 - 8 + to.x, B.runway.y + to.y];
-  const off: P2 = [roll + from.x, ry + from.y];
+  const zone = "touch" in to ? to : null;
+  const touch: P2 = "touch" in to ? to.touch : [to.geo.runway.x1 - 8 + to.x, to.geo.runway.y + to.y];
   const far = Math.max(70, dist(off, touch));
   const bend = Math.min(260, 70 + far * 0.45);
   const N = Math.round(far * 1.3);
@@ -179,7 +215,7 @@ export function planFlight(from: PlacedGeo, to: PlacedGeo, gateKey: string, leng
     const u = 1 - t;
     const bez = (p0: number, p1: number, p2: number, p3: number) => u * u * u * p0 + 3 * u * u * t * p1 + 3 * u * t * t * p2 + t * t * t * p3;
     pts.push({
-      x: bez(off[0], off[0] + bend, touch[0] + bend, touch[0]),
+      x: bez(off[0], off[0] + bend * dir, touch[0] + bend, touch[0]),
       y: bez(off[1], off[1], touch[1], touch[1]),
       lift: height * smooth(Math.min(1, t / 0.34)) * smooth(Math.min(1, (1 - t) / 0.36)),
       v: t < 0.9 ? cruise : 85,
@@ -188,21 +224,33 @@ export function planFlight(from: PlacedGeo, to: PlacedGeo, gateKey: string, leng
   }
 
   // 5. Landing roll, then taxi to the point in front of the stand.
-  const stop = B.link + 7;
-  add(to, resample([[B.runway.x1 - 8, B.runway.y], [stop, B.runway.y]], 1).slice(1), "landed", 60);
-  const pout: P2 = [Math.cos(parkAt.ang), Math.sin(parkAt.ang)];
-  const inFront = inside(B, [parkAt.x + pout[0] * (length + 9), parkAt.y + pout[1] * (length + 9)]);
-  const half: P2 = [parkAt.x + pout[0] * (length / 2 + 3), parkAt.y + pout[1] * (length / 2 + 3)];
-  add(to, soften([[stop, B.runway.y], [B.link + 2, B.runway.y + 2], [B.link, B.runway.y + 8], [B.link, B.tarmac.y0 + 4], ...taxiRoute(B, [B.link, B.tarmac.y0 + 4], inFront, null).slice(1), half]).slice(1), "arrive", 34);
+  if (zone) {
+    const plain = { x: 0, y: 0 } as PlacedGeo;
+    add(plain, resample(zone.roll, 1).slice(1), "landed", 60);
+    add(plain, resample(zone.taxi, 1).slice(1), "arrive", 34);
+  } else if ("geo" in to) {
+    const B = to.geo;
+    const stop = B.link + 7;
+    add(to, resample([[B.runway.x1 - 8, B.runway.y], [stop, B.runway.y]], 1).slice(1), "landed", 60);
+    const pout: P2 = [Math.cos(parkAt.ang), Math.sin(parkAt.ang)];
+    const inFront = inside(B, [parkAt.x + pout[0] * (length + 9), parkAt.y + pout[1] * (length + 9)]);
+    const half: P2 = [parkAt.x + pout[0] * (length / 2 + 3), parkAt.y + pout[1] * (length / 2 + 3)];
+    add(to, soften([[stop, B.runway.y], [B.link + 2, B.runway.y + 2], [B.link, B.runway.y + 8], ...taxiRoute(B, [B.link, B.runway.y + 10], inFront, null, wing).slice(1), half]).slice(1), "arrive", 34);
+  }
 
+  return drive(pts, heading0);
+}
+
+/** The trip along these points as a film: speeds, headings, and the time of each part. */
+function drive(pts: Pt[], heading0: number, v0 = 0.5, v1 = 6): Flight {
   /* Speeds: never above the limit of each part, with gentle acceleration and braking. */
   const n = pts.length;
   const ds = pts.map((p, i) => (i ? Math.max(0.02, Math.hypot(p.x - pts[i - 1].x, p.y - pts[i - 1].y)) : 0));
   const v = pts.map((p) => p.v);
   const accel = (p: Phase) => (p === "roll" ? 75 : p === "air" ? 60 : p === "push" ? 12 : 30);
-  v[0] = 0.5;
+  v[0] = v0;
   for (let i = 1; i < n; i++) v[i] = Math.min(v[i], Math.sqrt(v[i - 1] ** 2 + 2 * accel(pts[i].phase) * ds[i]));
-  v[n - 1] = 6;
+  v[n - 1] = v1;
   for (let i = n - 2; i >= 0; i--) {
     // Push-back ends at a stop: the plane then goes the other way.
     if (pts[i].phase === "push" && pts[i + 1].phase !== "push") v[i] = Math.min(v[i], 2);
@@ -219,7 +267,7 @@ export function planFlight(from: PlacedGeo, to: PlacedGeo, gateKey: string, leng
   const times = { push: 0, taxi: 0, roll: 0, air: 0, landed: 0, arrive: 0 } as Record<Phase, number>;
   for (const ph of Object.keys(times) as Phase[]) times[ph] = time[pts.findIndex((p) => p.phase === ph)] ?? 0;
   const end = time[n - 1];
-  let heading = wrap(gate.ang + Math.PI);
+  let heading = heading0;
   let i = 0;
   for (let t = 0; t <= end; t += STEP) {
     while (i < n - 2 && time[i + 1] < t) i++;
@@ -228,7 +276,7 @@ export function planFlight(from: PlacedGeo, to: PlacedGeo, gateKey: string, leng
     const b = pts[i + 1];
     const pose = { x: a.x + (b.x - a.x) * q, y: a.y + (b.y - a.y) * q, lift: a.lift + (b.lift - a.lift) * q, phase: b.phase };
     if (b.phase !== "push") {
-      const k0 = pts[Math.max(0, i - 2)].phase === "push" ? i : i - 2;
+      const k0 = pts[Math.max(0, i - 2)].phase === "push" ? i : Math.max(0, i - 2);
       const p0 = pts[k0];
       const p1 = pts[Math.min(n - 1, i + (b.phase === "air" ? 8 : 4))];
       const want = Math.atan2(p1.y - p0.y, p1.x - p0.x);
@@ -238,4 +286,31 @@ export function planFlight(from: PlacedGeo, to: PlacedGeo, gateKey: string, leng
     frames.push({ ...pose, heading });
   }
   return { duration: end, times, at: (t) => frames[Math.max(0, Math.min(frames.length - 1, Math.round(t / STEP)))] };
+}
+
+/**
+ * One plane that comes to the friends' zone or leaves it, seen from there. The
+ * part in the air is short: only what fits in the picture.
+ */
+export function planZoneMove(way: { arrive: ZoneEnd } | { leave: ZoneStart }): Flight {
+  const pts: Pt[] = [];
+  const add = (list: P2[], phase: Phase, v: number, lift: (e: number) => number = () => 0) => {
+    const p = resample(list, 1).slice(pts.length ? 1 : 0);
+    p.forEach(([x, y], i) => pts.push({ x, y, lift: lift((i + 1) / p.length), v, phase }));
+  };
+  const AIR = 150;
+  if ("arrive" in way) {
+    const { touch, roll, taxi } = way.arrive;
+    add([[touch[0] + AIR, touch[1]], touch], "air", 85, (e) => 34 * smooth(1 - e));
+    add(roll, "landed", 60);
+    add(taxi, "arrive", 34);
+    return drive(pts, Math.PI, 85);
+  }
+  const { push, taxi, roll, heading } = way.leave;
+  const end = roll[roll.length - 1];
+  add(push, "push", 9);
+  add(taxi, "taxi", 34);
+  add(roll, "roll", 95);
+  add([end, [end[0] - AIR, end[1]]], "air", 95, (e) => 40 * smooth(e));
+  return drive(pts, heading, 0.5, 95);
 }

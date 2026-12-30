@@ -95,6 +95,21 @@ stays home as the host: "Visit" becomes "Meet" for a friend who is at your gate 
 moment, the server lets only one plane leave and sends the other person to their own dashboard. When the visitor flies home, either
 of them can visit again. The rule is `goTo` in `lib/social.ts`.
 
+**When a friend starts studying**, a boarding pass slides in on every page, and the bell next to **Start session** keeps
+the ones you missed. Switch it off in **Settings → Account**.
+
+### The friends' zone
+
+When you start a session and you have friends, the app asks where you want to study: in the hangar, or in the friends'
+zone. The zone is an island with one gate per person (at least 4, at most 12). It brings together everybody who is
+there and connected through friends: if A knows D, B knows A and C knows D, the four of them share one airport. Visit a
+friend who is in a group and you can join the group instead.
+
+After sunset the round terminal makes way for a campfire. The hour is that of the real sunset where each person is, worked
+out from the time zone of their browser (`lib/sun.ts`, `config/time-zones.ts`); the app never asks for a location.
+Only one plane moves at a time, so planes never meet (`lib/zone-traffic.ts`). Who is there and at which gate is decided
+in `lib/friends-zone.ts`. On the Admin page you can send three example friends to the zone to try it alone.
+
 The first account starts with 14 invented friends, written in `config/demo-friends.ts`. They study at their own times
 (from their profile, no server job needed) and send short automatic answers. Remove them or bring them back on the
 Admin page.
@@ -113,6 +128,18 @@ arrival and the plane-change film on the current code, with junk data, and saves
 To add a version, put its pictures (`.webp`) and films (`.mp4`) in `public/versions/<version>/`, their sizes in
 `config/version-media.json`, and its texts in `config/version-gallery.ts`. Files in `public/` can be opened by anyone who
 knows their address, so never record real data there.
+
+## Support page: the mailbox
+
+The **Support** page sends questions, problems and ideas by email, and keeps a copy on the Admin page. Give it a mailbox:
+
+1. Copy `mail.env.example` to `data/mail.env` (next to the database).
+2. Fill in the server, the address and the password of the mailbox. For OVH the example is already filled in, except the
+   address and the password.
+3. Save. No restart is needed. The Admin page tells what is still missing and can send a test.
+
+The password belongs only in that file: git ignores it, and an update of the app does not touch it. `SUPPORT_PHONE` in the
+same file shows a phone number on the page.
 
 ## Put it online
 
@@ -223,6 +250,16 @@ small list under the periods, where "Back to civilian planes" undoes it.
 The military models are `WAR_MODELS` in `config/plane-models.ts`; branch colours are
 in `lib/war.ts`. Settings → Hangar shows them under "War mode hangar".
 
+## Holiday periods
+
+Settings → Airport → **Holiday periods** takes a name and two dates. A holiday week is a normal week: same gate, and the
+hours count. Only a holiday week without any study is different. Instead of an empty gate or a wreck, a plane made for the
+holidays stands there: the gift express from October to March, the lagoon seaplane from April to September. As soon as a
+session of that week is saved, your own plane takes its place. Holiday planes do not count as planes that departed.
+
+The planes are `HOLIDAY_MODELS` in `config/plane-models.ts`, their stands are drawn in `lib/holiday-scene.ts`, and the
+rules are in `lib/holiday.ts`.
+
 ## Analytics calendars
 
 The three year calendars show one square per day, with weeks as columns. **Study hours** and
@@ -309,6 +346,11 @@ lib/island.ts        the land: coast, beaches, runways (config/islands.ts holds 
 lib/island-draw.ts   draws the land and its sights (volcano, villages, boats, trees)
 lib/studying.ts      the follow-me car of whoever is studying
 lib/flight.ts        the path and speed of the flight between two islands
+lib/friends-zone.ts  who shares the friends' zone, and at which gate
+lib/zone.ts          the island of the zone (zone-scene.ts: its pictures, zone-traffic.ts: one plane at a time)
+lib/sun.ts           sunset and sunrise where the user is
+lib/holiday.ts       holiday periods (holiday-scene.ts: the snow and the lagoon)
+lib/mail.ts          sends the mail of the Support page
 lib/hangar.ts        the animated hangar scene of focus mode
 lib/roof-panel.ts    the panel with the course and activity on the terminal roof
 lib/job.ts           the course and activity of a running session

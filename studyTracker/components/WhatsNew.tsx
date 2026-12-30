@@ -53,7 +53,7 @@ export default function WhatsNew({ user, version, seen, fresh }: { user: string;
       remember();
       return;
     }
-    if (path !== "/focus") setOpen(true);
+    if (path !== "/focus" && path !== "/zone") setOpen(true);
   }, [user, seen, version, fresh, entry, path, remember]);
 
   const close = useCallback(() => {

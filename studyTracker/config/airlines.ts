@@ -91,10 +91,16 @@ export function militaryLivery(seed: string, model: { id: string }, war: WarTag 
  * Small planes fly for a club and keep their model colours; freighters get a
  * cargo company; everything else gets an airline.
  */
-export function liveryFor(seed: string, model: { id: string; windows?: boolean; military?: boolean; engines: { kind: string }; colors: { body: string; belly: string; stripe: string; fin: string } }, war?: WarTag | null): Livery {
+export function liveryFor(seed: string, model: { id: string; windows?: boolean; military?: boolean; holiday?: "winter" | "summer"; engines: { kind: string }; colors: { body: string; belly: string; stripe: string; fin: string } }, war?: WarTag | null): Livery {
   if (model.military) return militaryLivery(seed, model, war);
   const h = hash(`${seed}|${model.id}`);
   const small = model.engines.kind === "nose-prop";
+  if (model.holiday) {
+    const { body, belly, stripe, fin } = model.colors;
+    const winter = model.holiday === "winter";
+    const colors = { body, belly, stripe, stripe2: winter ? "#ffffff" : "#f4b93e", fin, logo: "#ffffff", text: winter ? "#ffffff" : stripe };
+    return { airline: { id: `holiday-${model.holiday}`, name: winter ? "Polar Gifts" : "Lagoon Air", short: winter ? "GIFTS" : "LAGOON", kind: "airline", logo: winter ? "star" : "bird", colors }, registration: `${REGISTRATION_PREFIX}${winter ? "XMAS" : "SEA"}`, colors };
+  }
   const cargo = model.windows === false && !small;
   const pool = AIRLINES.filter((a) => (small ? a.kind === "club" : cargo ? a.kind === "cargo" : a.kind === "airline"));
   // Rotate operators week by week (no airline twice in a row), see pickForWeek.

@@ -1,3 +1,4 @@
+import FriendsBell from "./FriendsBell";
 import SessionControls from "./SessionControls";
 
 export default function PageHeader({ title, children }: { title: string; children?: React.ReactNode }) {
@@ -5,7 +6,10 @@ export default function PageHeader({ title, children }: { title: string; childre
     <header className="page-head">
       <h1>{title}</h1>
       {children}
-      <SessionControls />
+      <div className="head-tools">
+        <FriendsBell />
+        <SessionControls />
+      </div>
     </header>
   );
 }

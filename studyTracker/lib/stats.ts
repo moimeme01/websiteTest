@@ -107,7 +107,7 @@ export function dashboardStats(uid: number) {
     year,
     plane: {
       hoursMs: curMs,
-      className: cls?.name ?? null,
+      className: current?.holiday ? current.planeName : cls?.name ?? null,
       size: cls?.size ?? 0,
       next: nc ? { name: nc.name, minMs: nc.minHours * H } : null,
       nextSize: nc?.size ?? null,
@@ -119,6 +119,7 @@ export function dashboardStats(uid: number) {
       status: (!current ? "closed" : current.status === "building" ? "building" : "parked") as "closed" | "building" | "parked",
       classes: planeClasses(settings).map((c) => ({ id: c.id, name: c.name, minHours: c.minHours, size: c.size })),
       war: current?.war ?? null,
+      holiday: current?.holiday ?? null,
       /** The departure of last week's plane was already played this week. */
       departed: settings.recapWeek === (current?.key ?? ""),
       /** Last week's gate and its numbers, for the departure that opens a new week. */
@@ -130,7 +131,7 @@ export function dashboardStats(uid: number) {
             modelName: prevWeek.modelName ?? "",
             registration: prevWeek.registration ?? "",
             recap: weekRecap({ weekKey: prevWeek.key, range: prevWeek.range, goalMs: settings.weeklyGoalH * H, sessions, closedAt: settings.earlyEnds[prevWeek.key] }),
-            modelId: prevWeek.modelId,
+            modelId: prevWeek.holiday ? null : prevWeek.modelId, // nothing to recap
             tier: prevWeek.planeId ? planeClasses(settings).findIndex((c) => c.id === prevWeek.planeId) : -1, war: prevWeek.war,
           }
         : null,
@@ -251,7 +252,7 @@ export function analyticsStats(uid: number) {
       totalMs,
       sessions: sessions.length,
       days: days.length,
-      planes: builtWeeks.filter((w) => w.status === "parked").length,
+      planes: builtWeeks.filter((w) => w.status === "parked" && !w.holiday).length,
       wrecks: year.weeks.filter((w) => w.status === "wreck").length,
       longest,
       maxDay,
