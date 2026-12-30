@@ -55,6 +55,50 @@ const one = (name: string) => [{ name }];
 
 export const VERSIONS: Version[] = [
   {
+    version: "4.0",
+    previous: "3.10",
+    title: "Study together",
+    features: [
+      {
+        title: "Your friends have started",
+        tab: "Friends studying",
+        text: "When a friend starts a session, their boarding pass slides in with the course, and Visit flies you to them. The bell next to Start session keeps the ones you missed. You can switch this off in Settings, Account.",
+        examples: one("notify"),
+        missing: "Nothing told you that a friend had started.",
+      },
+      {
+        title: "The friends' zone",
+        tab: "Friends' zone",
+        text: "When you start a session, choose the hangar, or an airport you share with your friends and their friends. Everybody has a gate, up to 12 planes. When the sun sets where you are, the terminal makes way for a campfire. Visit a friend who is in a group and you are invited to join.",
+        examples: [{ name: "zone", label: "Day" }, { name: "campfire", label: "Evening" }],
+        missing: "You could only visit one friend at a time.",
+        href: { label: "See it on the map", to: "/world" },
+      },
+      {
+        title: "An information desk",
+        tab: "Support",
+        text: "The new Support page sends your question, a problem or an idea by email. The answer comes to your own mailbox.",
+        examples: one("support"),
+        missing: "There was no way to ask for help in the app.",
+        href: { label: "Open Support", to: "/support" },
+      },
+      {
+        title: "Holidays",
+        text: "Give your holidays in Settings, Airport. A holiday week without study no longer leaves a wreck: the gift express takes your gate in winter, and a seaplane with its own lagoon in summer.",
+        examples: [{ name: "holiday", label: "Winter" }, { name: "summer", label: "Summer" }],
+        missing: "A week without study always left a wreck, also in the holidays.",
+        href: { label: "Add my holidays", to: "/settings?tab=Airport" },
+      },
+      {
+        title: "Long course names stay readable",
+        tab: "Course names",
+        text: "On the graphs, long names ran over each other. They are now slanted and shortened, and the full name shows when you point at the bar.",
+        examples: one("names"),
+      },
+    ],
+    also: ["Your plane finds a better way around the parked planes when it leaves your island."],
+  },
+  {
     version: "3.10",
     previous: "3.9",
     title: "A tour for newcomers",

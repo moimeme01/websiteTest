@@ -1,15 +1,20 @@
 "use client";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { Iso, ISLAND_PS, drawCastShadow, drawPlane, getModel, renderIsland, renderIslandLayers, snapAlpha, withOutline, type IslandGeo } from "@/lib/iso";
+import { ISLAND_PS, getModel, renderIsland, renderIslandLayers, snapAlpha, type IslandGeo } from "@/lib/iso";
 import StatusTag from "./StatusTag";
 import { planFlight, type Flight, type Phase, type PlacedGeo } from "@/lib/flight";
 import { liveryFor } from "@/config/airlines";
 import type { GatePlane, Status, WorldAirport } from "@/lib/social";
+import type { ZoneState } from "@/lib/friends-zone";
+import { ZONE, planeSprite, zoneGround, zoneThings, type ZoneGuest, type ZonePlan, type ZoneThing } from "@/lib/zone";
+import { ZONE_K, ZONE_MAP_K, beamOf, guestOf, landingLight, nightLights, zoneEnd, zonePicture, zoneStart } from "@/lib/zone-scene";
+import { useNight } from "./useNight";
 
 /**
  * The world view: one sea, one island per friend, yours in the middle. The
  * same canvas also plays the flight between two airports, so the camera goes
- * from the map to the runway and back without a cut.
+ * from the map to the runway and back without a cut. The friends' zone has its
+ * own island next to yours. After sunset the whole map is dark.
  */
 
 /** Pixels per island unit on the map, and for the two airports of a flight (twice as fine). */
@@ -19,7 +24,10 @@ const MIN_Z = 0.25;
 const MAX_Z = 3;
 
 type Cam = { x: number; y: number; z: number };
+/** The friends' zone on the map: `u`, `v` is its middle. */
+type PlacedZone = { canvas: HTMLCanvasElement; x: number; y: number; w: number; h: number; u: number; v: number; plan: ZonePlan };
 type Placed = { a: WorldAirport; canvas: HTMLCanvasElement; geo: IslandGeo; x: number; y: number };
+/** Usernames, or ZONE. */
 export type FlightPlan = { from: string; to: string };
 
 type Props = {
@@ -32,6 +40,8 @@ type Props = {
   onPick?: (username: string) => void;
   selected?: string | null;
   full?: boolean;
+  /** The friends' zone, when this map has it. */
+  zone?: ZoneState | null;
 };
 
 const CAPTION: Record<Phase, (to: string) => string> = {
@@ -55,57 +65,65 @@ function spots(n: number) {
 /** Screen position (map pixels, before the camera) of a point in the units of a placed island. */
 const project = (x: number, y: number, z = 0) => ({ u: (x - y) * WK, v: ((x + y) / 2 - z) * WK });
 
+/** The middle of the zone, in island units. */
+const zoneOrigin = (z: { u: number; v: number }): [number, number] => [z.v / WK + z.u / WK / 2, z.v / WK - z.u / WK / 2];
+
 function hashN(n: number) {
   const x = Math.sin(n * 127.1) * 43758.5453;
   return x - Math.floor(x);
 }
 
-/** The flying plane, drawn once per heading (every 3 degrees). */
-function planeSprites(plane: GatePlane) {
+/** Map pixels per zone unit: planes have the same size there as on the islands. */
+const ZU = ISLAND_PS * WK;
+/** Two directions of the flying plane are this far apart. */
+const STEP = Math.PI / 90;
+
+/** The flying plane, drawn once per heading. `k`: pixels per plane unit. */
+function planeSprites(plane: GatePlane, k: number, night: boolean) {
   const m = getModel(plane.model, 1);
   const lv = liveryFor(plane.seed, m, plane.paint);
-  const k = FK * ISLAND_PS;
-  const R = Math.max(m.length / 2, m.wing.span) + 2.5;
-  const w = Math.ceil(R * 2 * k) + 8;
-  const h = Math.ceil((R * 1.5 + m.height + 5) * k) + 8;
-  const cx = w / 2;
-  const cy = h - Math.ceil(R * 0.75 * k) - 4;
-  const cache = new Map<number, { body: HTMLCanvasElement; shade: HTMLCanvasElement }>();
+  const cache = new Map<number, ReturnType<typeof planeSprite>>();
   const get = (heading: number) => {
-    const step = Math.PI / 60;
-    const key = ((Math.round(heading / step) % 120) + 120) % 120;
+    const key = ((Math.round(heading / STEP) % 180) + 180) % 180;
     let hit = cache.get(key);
     if (!hit) {
-      const ang = key * step + Math.PI; // the body runs backwards from the nose
-      const nx = (-Math.cos(ang) * m.length) / 2;
-      const ny = (-Math.sin(ang) * m.length) / 2;
-      const make = () => {
-        const c = document.createElement("canvas");
-        c.width = w;
-        c.height = h;
-        return c;
-      };
-      const body = make();
-      const b = body.getContext("2d")!;
-      withOutline(new Iso(b, cx, cy, k), { x0: -R, x1: R, y0: -R, y1: R, z0: -0.5, z1: m.height + 6 }, (l) => drawPlane(l, nx, ny, ang, m, { livery: lv, noText: true }));
-      snapAlpha(b, w, h);
-      const shade = make();
-      drawCastShadow(new Iso(shade.getContext("2d")!, cx, cy, k), nx, ny, ang, m, 0, [-99, -99, 99, 99]);
-      hit = { body, shade };
+      hit = planeSprite(m, lv, key * STEP, k, night);
+      if (k < 6) snapAlpha(hit.body.canvas.getContext("2d")!, hit.body.canvas.width, hit.body.canvas.height);
       cache.set(key, hit);
     }
     return hit;
   };
-  return { get, cx, cy, w, h, length: m.length * ISLAND_PS };
+  return { get, k, model: m, size: { length: m.length * ISLAND_PS, wing: m.wing.span * ISLAND_PS } };
+}
+
+/** Darken an island after sunset. */
+function dusk(c: HTMLCanvasElement) {
+  const x = c.getContext("2d")!;
+  x.save();
+  x.setTransform(1, 0, 0, 1, 0, 0);
+  x.globalCompositeOperation = "source-atop";
+  x.fillStyle = "rgba(14,28,72,.62)";
+  x.fillRect(0, 0, c.width, c.height);
+  x.restore();
 }
 
 const STATUS: Record<Status["kind"], string> = { studying: "Studying", break: "On a break", online: "Online", away: "Away" };
 
-export default function WorldMap({ airports, plane, flight, onArrived, onPick, selected, full }: Props) {
+export default function WorldMap({ airports, plane, flight, onArrived, onPick, selected, full, zone = null }: Props) {
+  const { night: dark, known } = useNight();
+  // The light does not change in the middle of a flight.
+  const lit = useRef(dark);
+  const settled = useRef(false);
+  if (!flight || !settled.current) lit.current = dark;
+  settled.current = known && !!flight;
+  const night = lit.current;
+  const kind = night ? "camp" : "terminal";
   const box = useRef<HTMLDivElement>(null);
   const ref = useRef<HTMLCanvasElement>(null);
   const [size, setSize] = useState({ w: 0, h: 0 });
   const [placed, setPlaced] = useState<Placed[]>([]);
+  const [zoneAt, setZoneAt] = useState<PlacedZone | null>(null);
+  const zonePic = useRef<{ key: string; pic: ReturnType<typeof zonePicture> } | null>(null);
   const cam = useRef<Cam>({ x: 0, y: 0, z: 1 });
   const goal = useRef<Cam | null>(null);
   const [, redraw] = useState(0);
@@ -119,29 +137,49 @@ export default function WorldMap({ airports, plane, flight, onArrived, onPick, s
   /* ---- Islands: drawn one per frame, so the page never freezes ---- */
   const json = useMemo(() => JSON.stringify(airports.map((a) => [a.username, a.model])), [airports]);
   const old = useRef(new Map<string, { json: string; canvas: HTMLCanvasElement; geo: IslandGeo }>());
+  // On the picture of the zone: the planes that are there (not mine while it flies).
+  const zoneKey = zone && JSON.stringify([kind, zone.gates, zone.members.filter((m) => m.arrived && !(m.me && flying)).map((m) => [m.username, m.gate, m.plane.model, m.plane.seed, m.plane.paint])]);
   useEffect(() => {
+    if (!known) return;
     let stop = false;
     (async () => {
       for (const a of airports) {
-        const j = JSON.stringify(a.model);
+        const j = JSON.stringify(a.model) + night;
         if (old.current.get(a.username)?.json === j) continue;
         const canvas = document.createElement("canvas");
         const { geo } = renderIsland(canvas, a.model, WK, { sea: true });
+        if (night) dusk(canvas);
         old.current.set(a.username, { json: j, canvas, geo });
         await new Promise((r) => setTimeout(r));
         if (stop) return;
       }
+      if (zone && zoneKey && zonePic.current?.key !== zoneKey) {
+        const guests = zone.members.filter((m) => m.arrived && !(m.me && flying)).map((m) => guestOf(m, m.gate));
+        zonePic.current = { key: zoneKey, pic: zonePicture(zone.gates, kind, ZONE_MAP_K, guests) };
+      }
+      const pic = zone ? zonePic.current!.pic : null;
+      const zs = ZU / ZONE_MAP_K;
       const all = airports.map((a) => ({ a, ...old.current.get(a.username)! }));
-      const mw = Math.max(...all.map((p) => p.geo.width));
-      const mh = Math.max(...all.map((p) => p.geo.height));
-      const at = spots(all.length);
+      const mw = Math.max(pic ? pic.canvas.width * zs : 0, ...all.map((p) => p.geo.width));
+      const mh = Math.max(pic ? pic.canvas.height * zs : 0, ...all.map((p) => p.geo.height));
+      // You in the middle, the friends' zone next to you, then your friends.
+      const at = spots(all.length + (pic ? 1 : 0));
+      const [spot] = pic ? at.splice(1, 1) : [];
+      // The zone fills more of its corner than an airport does.
+      const gap = pic ? 0.67 : 0.56;
+      if (pic) {
+        const [w, h] = [pic.canvas.width * zs, pic.canvas.height * zs];
+        const x = Math.round(spot.x * (mw * gap + 20) - w / 2);
+        const y = Math.round(spot.y * (mh * gap + 26) - h / 2);
+        setZoneAt({ canvas: pic.canvas, x, y, w, h, u: x + pic.ox * zs, v: y + pic.oy * zs, plan: pic.z });
+      } else setZoneAt(null);
       setPlaced(
         all.map((p, i) => ({
           a: p.a,
           canvas: p.canvas,
           geo: p.geo,
-          x: Math.round(at[i].x * (mw * 0.56 + 20) - p.geo.width / 2 + (i ? (hashN(i) - 0.5) * 36 : 0)),
-          y: Math.round(at[i].y * (mh * 0.56 + 26) - p.geo.height / 2 + (i ? (hashN(i + 50) - 0.5) * 24 : 0)),
+          x: Math.round(at[i].x * (mw * gap + 20) - p.geo.width / 2 + (i ? (hashN(i) - 0.5) * 36 : 0)),
+          y: Math.round(at[i].y * (mh * gap + 26) - p.geo.height / 2 + (i ? (hashN(i + 50) - 0.5) * 24 : 0)),
         })),
       );
     })();
@@ -149,7 +187,7 @@ export default function WorldMap({ airports, plane, flight, onArrived, onPick, s
       stop = true;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [json]);
+  }, [json, zoneKey, night, known]);
 
   useLayoutEffect(() => {
     const el = box.current;
@@ -161,13 +199,14 @@ export default function WorldMap({ airports, plane, flight, onArrived, onPick, s
 
   const bounds = useMemo(() => {
     if (!placed.length) return null;
+    const all = [...placed.map((p) => ({ x: p.x, y: p.y, w: p.geo.width, h: p.geo.height })), ...(zoneAt ? [zoneAt] : [])];
     return {
-      x0: Math.min(...placed.map((p) => p.x)),
-      y0: Math.min(...placed.map((p) => p.y)),
-      x1: Math.max(...placed.map((p) => p.x + p.geo.width)),
-      y1: Math.max(...placed.map((p) => p.y + p.geo.height)),
+      x0: Math.min(...all.map((p) => p.x)),
+      y0: Math.min(...all.map((p) => p.y)),
+      x1: Math.max(...all.map((p) => p.x + p.w)),
+      y1: Math.max(...all.map((p) => p.y + p.h)),
     };
-  }, [placed]);
+  }, [placed, zoneAt]);
 
   const fit = useCallback((): Cam => {
     if (!bounds || !size.w) return { x: 0, y: 0, z: 1 };
@@ -184,7 +223,9 @@ export default function WorldMap({ airports, plane, flight, onArrived, onPick, s
 
   /* ---- Drawing ---- */
   type Hi = { p: Placed; ground: HTMLCanvasElement; layers: { canvas: HTMLCanvasElement; depth: number }[]; world: PlacedGeo };
-  const film = useRef<{ plan: Flight; from: Hi; to: Hi; sprites: ReturnType<typeof planeSprites>; t: number } | null>(null);
+  /** The zone up close, for a flight there or back. */
+  type HiZone = { ground: ReturnType<typeof zoneGround>; things: (t: number) => ZoneThing[]; mine: ZoneGuest };
+  const film = useRef<{ plan: Flight; from: Hi | null; to: Hi | null; zone: HiZone | null; sprites: ReturnType<typeof planeSprites>; t: number } | null>(null);
 
   const draw = useCallback(
     (t: number) => {
@@ -200,7 +241,7 @@ export default function WorldMap({ airports, plane, flight, onArrived, onPick, s
       const S = z * dpr;
       const X = (u: number) => (u - x) * S + W / 2;
       const Y = (v: number) => (v - y) * S + H / 2;
-      c.fillStyle = "#5cb2c4";
+      c.fillStyle = night ? "rgb(24,52,82)" : "#5cb2c4";
       c.fillRect(0, 0, W, H);
 
       // Waves: short dashes on a fixed grid, each with its own rhythm.
@@ -215,7 +256,7 @@ export default function WorldMap({ airports, plane, flight, onArrived, onPick, s
           const h = hashN(i * 57 + j * 131);
           const on = Math.sin(t * 0.9 + h * 20);
           if (on < -0.2) continue;
-          c.fillStyle = h > 0.5 ? "#96d6e2" : "#74c3d2";
+          c.fillStyle = night ? (h > 0.5 ? "#2f6290" : "#28557f") : h > 0.5 ? "#96d6e2" : "#74c3d2";
           const ux = X((i + hashN(i + j * 17)) * G + Math.sin(t * 0.4 + h * 9) * 3);
           const vy = Y((j + hashN(i * 13 + j)) * G);
           c.fillRect(Math.round(ux), Math.round(vy), px * (3 + Math.round(h * 4)), px);
@@ -230,13 +271,12 @@ export default function WorldMap({ airports, plane, flight, onArrived, onPick, s
         c.lineWidth = Math.max(1, 1.4 * S);
         c.setLineDash([7 * S, 9 * S]);
         c.lineDashOffset = -t * 6 * S;
-        for (const p of placed) {
-          if (p === me) continue;
+        const ends = placed.filter((p) => p !== me).map((p) => ({ who: p.a.username, bx: p.x + p.geo.width / 2, by: p.y + p.geo.height / 2 }));
+        if (zoneAt) ends.push({ who: ZONE, bx: zoneAt.u, by: zoneAt.v });
+        for (const { who, bx, by } of ends) {
           const ax = me.x + me.geo.width / 2;
           const ay = me.y + me.geo.height / 2;
-          const bx = p.x + p.geo.width / 2;
-          const by = p.y + p.geo.height / 2;
-          c.globalAlpha = p.a.username === selected ? 1 : 0.7;
+          c.globalAlpha = who === selected ? 1 : 0.7;
           c.beginPath();
           c.moveTo(X(ax), Y(ay));
           c.quadraticCurveTo(X((ax + bx) / 2), Y((ay + by) / 2 - Math.abs(bx - ax) * 0.12 - 30), X(bx), Y(by));
@@ -257,24 +297,61 @@ export default function WorldMap({ airports, plane, flight, onArrived, onPick, s
 
       const pose = F ? F.plan.at(F.t) : null;
       const at = pose ? project(pose.x, pose.y) : null;
+      const ps = F ? ZU / F.sprites.k : 1;
+      /** A point of the flying plane on the screen: `a` ahead of its middle, `b` to the right, `h` high (plane units). */
+      const on = (a: number, b: number, h: number): [number, number] => {
+        const [co, si] = [Math.cos(pose!.heading), Math.sin(pose!.heading)];
+        const q = project(pose!.x + (co * a - si * b) * ISLAND_PS, pose!.y + (si * a + co * b) * ISLAND_PS, h * ISLAND_PS + pose!.lift);
+        return [X(q.u), Y(q.v)];
+      };
       const drawShadow = () => {
         if (!F || !pose || !at) return;
-        const sp = F.sprites.get(pose.heading);
+        if (night) landingLight(c, F.sprites.model, on, beamOf(pose, F.plan.duration - F.t));
+        const { shade } = F.sprites.get(pose.heading);
         c.globalAlpha = 1 / (1 + pose.lift * 0.08);
-        put(sp.shade, at.u - F.sprites.cx / 2, at.v - F.sprites.cy / 2 + pose.lift * 0.35 * WK, sp.shade.width, sp.shade.height, 0.5);
+        put(shade.canvas, at.u - shade.cx * ps, at.v - shade.cy * ps + pose.lift * 0.35 * WK, shade.canvas.width, shade.canvas.height, ps);
         c.globalAlpha = 1;
       };
       const drawBody = () => {
         if (!F || !pose || !at) return;
-        const sp = F.sprites.get(pose.heading);
-        put(sp.body, at.u - F.sprites.cx / 2, at.v - F.sprites.cy / 2 - pose.lift * WK, sp.body.width, sp.body.height, 0.5);
+        const { body } = F.sprites.get(pose.heading);
+        put(body.canvas, at.u - body.cx * ps, at.v - body.cy * ps - pose.lift * WK, body.canvas.width, body.canvas.height, ps);
+        if (night) nightLights(c, F.sprites.model, on, ZU * S, t);
       };
       let shadowDone = false;
-      for (const p of [...placed].sort((a, b) => a.y + a.geo.height - b.y - b.geo.height)) {
-        const hi = F && (F.from.p === p ? F.from : F.to.p === p ? F.to : null);
+      const zoneTurn = () => {
+        if (!zoneAt) return;
+        const Z = F?.zone;
+        if (!Z || !pose) return put(zoneAt.canvas, zoneAt.x, zoneAt.y, zoneAt.canvas.width, zoneAt.canvas.height, ZU / ZONE_MAP_K);
+        const zs = ZU / ZONE_K;
+        const g = Z.ground;
+        put(g.canvas, zoneAt.u - g.ox * zs, zoneAt.v - g.oy * zs, g.canvas.width, g.canvas.height, zs);
+        const o = zoneOrigin(zoneAt);
+        const [qx, qy] = [(pose.x - o[0]) / ISLAND_PS, (pose.y - o[1]) / ISLAND_PS];
+        const R = zoneAt.plan.ring + 75;
+        let done = !(pose.lift < 9 && Math.abs(qx) < R && Math.abs(qy) < R);
+        if (!done) drawShadow();
+        for (const th of Z.things(t)) {
+          if (!done && th.depth > qx + qy) {
+            drawBody();
+            done = shadowDone = true;
+          }
+          const sp = th.sprite(t);
+          put(sp.canvas, zoneAt.u + (th.x - th.y) * ZU - sp.cx * zs, zoneAt.v + ((th.x + th.y) / 2) * ZU - sp.cy * zs, sp.canvas.width, sp.canvas.height, zs);
+        }
+        if (!done) {
+          drawBody();
+          shadowDone = true;
+        }
+      };
+      const order = [...placed].sort((a, b) => a.y + a.geo.height - b.y - b.geo.height);
+      const zoneI = zoneAt ? order.filter((p) => p.y + p.geo.height < zoneAt.y + zoneAt.h).length : -1;
+      order.forEach((p, i) => {
+        if (i === zoneI) zoneTurn();
+        const hi = F && (F.from?.p === p ? F.from : F.to?.p === p ? F.to : null);
         if (!hi || !pose) {
           put(p.canvas, p.x, p.y, p.geo.width, p.geo.height, 1);
-          continue;
+          return;
         }
         const w = hi.ground.width;
         const h = hi.ground.height;
@@ -299,7 +376,8 @@ export default function WorldMap({ airports, plane, flight, onArrived, onPick, s
           drawBody();
           shadowDone = true;
         }
-      }
+      });
+      if (zoneI === order.length) zoneTurn();
       if (F && pose && !shadowDone) {
         drawShadow();
         drawBody();
@@ -308,8 +386,8 @@ export default function WorldMap({ airports, plane, flight, onArrived, onPick, s
       // Clouds drift over the map; during a flight they pass between you and the ground.
       const cloudA = F && pose ? Math.min(1, pose.lift / 30) : 0.9;
       if (cloudA > 0.02 && bounds) {
-        c.globalAlpha = cloudA * 0.8;
-        c.fillStyle = "#ffffff";
+        c.globalAlpha = cloudA * (night ? 0.35 : 0.8);
+        c.fillStyle = night ? "#8fa3cc" : "#ffffff";
         const span = bounds.x1 - bounds.x0 + 900;
         for (let i = 0; i < 9; i++) {
           const u = bounds.x0 - 450 + ((hashN(i + 3) * span + t * (5 + hashN(i) * 6)) % span);
@@ -320,7 +398,7 @@ export default function WorldMap({ airports, plane, flight, onArrived, onPick, s
         c.globalAlpha = 1;
       }
     },
-    [size, placed, selected, bounds],
+    [size, placed, zoneAt, selected, bounds, night],
   );
 
   /* ---- Idle: slow waves and clouds; the camera glides to its goal ---- */
@@ -353,11 +431,13 @@ export default function WorldMap({ airports, plane, flight, onArrived, onPick, s
   }, [draw, flying]);
 
   /* ---- The flight ---- */
-  const ready = placed.length === airports.length && placed.length > 0 && size.w > 0;
+  const ready = placed.length === airports.length && placed.length > 0 && size.w > 0 && !zone === !zoneAt;
   const drawRef = useRef(draw);
   drawRef.current = draw;
   const placedRef = useRef(placed);
   placedRef.current = placed;
+  const zoneRef = useRef({ zone, zoneAt });
+  zoneRef.current = { zone, zoneAt };
   const sizeRef = useRef(size);
   sizeRef.current = size;
   useEffect(() => {
@@ -365,7 +445,10 @@ export default function WorldMap({ airports, plane, flight, onArrived, onPick, s
     const list = placedRef.current;
     const from = list.find((p) => p.a.username === flight.from);
     const to = list.find((p) => p.a.username === flight.to);
-    if (!from || !to || window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+    const { zone: zn, zoneAt: za } = zoneRef.current;
+    const toZone = flight.to === ZONE;
+    const fromZone = flight.from === ZONE;
+    if ((!from && !fromZone) || (!to && !toZone) || ((toZone || fromZone) && (!zn || !za)) || window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
       arrived.current();
       return;
     }
@@ -377,22 +460,49 @@ export default function WorldMap({ airports, plane, flight, onArrived, onPick, s
       await wait();
       const hi = (p: Placed, hide: string | null): Hi => {
         const { ground, layers, geo } = renderIslandLayers(p.a.model, FK, { hide });
+        if (night) [ground, ...layers.map((l) => l.canvas)].forEach(dusk);
         // Offset of the island's units in the world: from its picture's place on the map.
         const u = p.x + (geo.ox / FK) * WK;
         const v = p.y + (geo.oy / FK) * WK;
         return { p, ground, layers, world: { geo, x: v / WK + u / WK / 2, y: v / WK - u / WK / 2 } };
       };
-      const home = to.a.me;
-      const A = hi(from, from.a.me ? from.a.weekKey : null);
+      const home = !!to?.a.me;
+      const A = from ? hi(from, from.a.me ? from.a.weekKey : null) : null;
       await wait();
-      const B = hi(to, home ? to.a.weekKey : null);
+      const B = to ? hi(to, home ? to.a.weekKey : null) : null;
       await wait();
+      let Z: HiZone | null = null;
+      if ((toZone || fromZone) && zn && za) {
+        const ground = zoneGround(za.plan, kind, ZONE_K);
+        const mine = guestOf({ username: airports[0].username, plane }, zn.myGate, 0, false, 0);
+        const guests = [...zn.members.filter((m) => m.arrived && !m.me).map((m) => guestOf(m, m.gate)), mine];
+        Z = { ground, things: zoneThings(za.plan, kind, ZONE_K, () => guests), mine };
+        await wait();
+      }
       if (stop) return;
-      const sprites = planeSprites(plane);
-      const own = B.world.geo.gates.find((g) => g.key === to.a.weekKey);
-      const park = (home ? own : null) ?? B.world.geo.free ?? { x: (B.world.geo.tarmac.x0 + B.world.geo.tarmac.x1) / 2, y: B.world.geo.tarmac.y1 - 20, ang: Math.PI / 2 };
-      const plan = planFlight(A.world, B.world, from.a.me ? from.a.weekKey : "", sprites.length, park);
-      film.current = { plan, from: A, to: B, sprites, t: 0 };
+      const sprites = planeSprites(plane, Z ? ZONE_K : FK * ISLAND_PS, night);
+      const m = sprites.model.length;
+      const start_ = A ? A.world : zoneStart(za!.plan, zn!.myGate, m, zoneOrigin(za!), ISLAND_PS);
+      const end_ = B ? B.world : zoneEnd(za!.plan, zn!.myGate, m, zoneOrigin(za!), ISLAND_PS);
+      let park = { x: 0, y: 0, ang: 0 };
+      if (B) {
+        const g = B.world.geo;
+        park = (home ? g.gates.find((q) => q.key === to!.a.weekKey) : null) ?? g.free ?? { x: (g.tarmac.x0 + g.tarmac.x1) / 2, y: g.tarmac.y1 - 20, ang: Math.PI / 2 };
+      }
+      const plan = planFlight(start_, end_, from?.a.me ? from.a.weekKey : "", sprites.size, park);
+      if (Z) {
+        // The plane in every direction it will need, so nothing has to be drawn during the flight.
+        let last = performance.now();
+        for (let t = 0; t < plan.duration; t += 0.05) {
+          sprites.get(plan.at(t).heading);
+          if (performance.now() - last > 30) {
+            await wait();
+            if (stop) return;
+            last = performance.now();
+          }
+        }
+      }
+      film.current = { plan, from: A, to: B, zone: Z, sprites, t: 0 };
 
       const { times, duration } = plan;
       const small = Math.min(1, sizeRef.current.w / 1000);
@@ -444,7 +554,8 @@ export default function WorldMap({ airports, plane, flight, onArrived, onPick, s
         }
         if (p.phase !== phase) {
           phase = p.phase;
-          setCaption(CAPTION[p.phase](home ? "your airport" : `${to.a.name.split(" ")[0]}'s airport`));
+          const camp = night ? "the campfire" : "the friends' zone";
+          setCaption(toZone && p.phase === "landed" ? "Welcome! Leave the runway by W" : toZone && p.phase === "arrive" ? `Around the ring to ${night ? "stand" : "gate"} ${zn!.myGate + 1}` : home && p.phase === "arrive" ? "Taxiing to your gate" : CAPTION[p.phase](toZone ? camp : home ? "your airport" : `${to!.a.name.split(" ")[0]}'s airport`));
         }
         drawRef.current(now / 1000);
         if (t >= duration) {
@@ -552,6 +663,24 @@ export default function WorldMap({ airports, plane, flight, onArrived, onPick, s
             </button>
           );
         })}
+      {!flying &&
+        zone &&
+        zoneAt &&
+        (() => {
+          const pos = toScreen(zoneAt.x + zoneAt.w / 2, zoneAt.y + zoneAt.h * 0.52);
+          const [w, h] = [zoneAt.w * c.z, zoneAt.h * c.z];
+          const names = zone.members.filter((m) => !m.me).map((m) => m.name.split(" ")[0]);
+          const who = names.length > 3 ? `${names.slice(0, 2).join(", ")} and ${names.length - 2} more` : names.join(", ");
+          const name = night ? "Campfire" : "Friends' zone";
+          return (
+            <button type="button" className={`world-spot${selected === ZONE ? " on" : ""}`} style={{ left: pos.left - w * 0.42, top: pos.top - h * 0.42, width: w * 0.84, height: h * 0.96 }} onClick={() => onPick?.(ZONE)} aria-label={`${name}, ${who ? `${who} there now` : "nobody there"}`}>
+              <span className="world-tag">
+                <b>{name}</b>
+                <span className={`st${who ? " studying" : ""}`}>{who || "Nobody yet"}</span>
+              </span>
+            </button>
+          );
+        })()}
       {flying ? (
         <>
           <div className="world-caption" role="status">

@@ -5,3 +5,5 @@ data/
 *.db-*
 next-env.d.ts
 *.tsbuildinfo
+mail.env
+.env*

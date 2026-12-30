@@ -30,6 +30,7 @@ import { liveryFor } from "@/config/airlines";
 import { branchStyle, type WarTag } from "./war";
 const hexRgb = (h: string): RGB => [parseInt(h.slice(1, 3), 16), parseInt(h.slice(3, 5), 16), parseInt(h.slice(5, 7), 16)];
 import { discsOf, moveAt, planTraffic, slots, touch, type Env, type Phase, type Pose, type Traffic, type Unit } from "./ground-traffic";
+import { holidayGround, holidayLights, holidayPeople, holidayProps, snowfall, treeLights } from "./holiday-scene";
 import { drawStudyCar } from "./studying";
 import { drawRoofPanel, type RoofPanel } from "./roof-panel";
 import type { PlaneModel } from "@/config/plane-models";
@@ -128,6 +129,12 @@ export const WAR_KIT = [
   { seats: 24, bridges: 0, line: "Crew stairs · rear ramp · heavy forklift · 2 fuel trucks · tug" },
 ];
 
+/** Around a holiday plane there are no ground vehicles at all. */
+export const HOLIDAY_KIT = {
+  winter: "Gifts on board · cleared snow · Christmas tree · sleigh train",
+  summer: "Two floats · wooden jetty · lagoon · parasols",
+};
+
 export const GATE_KIT = [
   { seats: 3, bridges: 0, line: "Walk-out stand · hand ladder · baggage trolley · fuel cart" },
   { seats: 70, bridges: 0, line: "Walk-out path · rear airstairs · baggage cart · ground power · fuel truck" },
@@ -142,6 +149,7 @@ export const GATE_KIT = [
  * (A380) in the jumbo class gets the top level, with a third bridge to the upper deck.
  */
 export function gateTier(m: PlaneModel, classIndex: number) {
+  if (m.holiday) return 1; // a turboprop, without the ground vehicles
   const t = Math.max(0, Math.min(GATE_KIT.length - 2, classIndex));
   return m.doubleDeck ? GATE_KIT.length - 1 : t;
 }
@@ -473,6 +481,8 @@ export function layout(m: PlaneModel | null, tier: number) {
 const sideCache = new Map<string, { front: boolean; over: PlanePart[] }>();
 const partCache = new Map<string, HTMLCanvasElement>();
 let maskCanvas: HTMLCanvasElement | null = null;
+/** Things around a holiday plane, behind and in front of it (outlined, so drawn once). */
+const propCache = new Map<string, HTMLCanvasElement[]>();
 const planeCache = new Map<string, { canvas: HTMLCanvasElement; texts: ReturnType<typeof textQueueSlice> }>();
 
 /**
@@ -607,6 +617,7 @@ function equipment(m: PlaneModel, tier: number, seed: string): Item[] {
 }
 
 function makeEquipment(m: PlaneModel, tier: number, seed: string): Item[] {
+  if (m.holiday) return [];
   const { L, span, fw, XN, YP } = layout(m, tier);
   const doors = planeDoors(m);
   const geo = planeGeom(m);
@@ -920,10 +931,11 @@ export type Anchor = { x: number; y: number };
 export const GATES_RATIO = 0.6;
 
 /**
- * Two gates next to each other on the same curved terminal: a friend's plane
- * (behind) and yours (in front). Returns the spot above each plane.
+ * Gates next to each other on the same curved terminal, from the back to the
+ * front: a friend's plane and yours, or everybody in the friends' zone.
+ * Returns the spot above each plane.
  */
-export function renderGates(canvas: HTMLCanvasElement, scenes: [GateScene, GateScene], t = 0, width = 1000, scale = 1): Anchor[] {
+export function renderGates(canvas: HTMLCanvasElement, scenes: GateScene[], t = 0, width = 1000, scale = 1): Anchor[] {
   const W = Math.max(320, Math.round(width));
   const H = Math.round(W * GATES_RATIO);
   const lays = scenes.map((sc) => {
@@ -931,7 +943,9 @@ export function renderGates(canvas: HTMLCanvasElement, scenes: [GateScene, GateS
     return { m, ...layout(m, m ? gateTier(m, sc.tier) : -1) };
   });
   const x1 = Math.max(...lays.map((l) => l.x1));
-  const total = lays[0].y1 + lays[1].y1;
+  // Where each stand starts along the terminal.
+  const from = lays.map((_, i) => lays.slice(0, i).reduce((a, l) => a + l.y1, 0));
+  const total = lays.reduce((a, l) => a + l.y1, 0);
   // One arc for the whole facade: it falls back 4.6 units at both ends.
   const mid = total / 2;
   const arcR = (mid * mid + 4.6 * 4.6) / (2 * 4.6);
@@ -940,7 +954,7 @@ export function renderGates(canvas: HTMLCanvasElement, scenes: [GateScene, GateS
   const us = [-total, x1];
   const vs = [-top, (x1 + total) / 2 + 1.4];
   // A tail at the back must fit too.
-  for (const [i, l] of lays.entries()) if (l.m) vs[0] = Math.min(vs[0], (l.XN + l.L * 0.35 + (i ? lays[0].y1 : 0) + l.YP) / 2 - (l.m.height + 10));
+  for (const [i, l] of lays.entries()) if (l.m) vs[0] = Math.min(vs[0], (l.XN + l.L * 0.35 + from[i] + l.YP) / 2 - (l.m.height + 10));
   const pad = Math.round(W * 0.012);
   const k = Math.min((W - pad * 2) / (us[1] - us[0]), (H - pad * 2) / (vs[1] - vs[0]));
   const ox = (W - (us[1] - us[0]) * k) / 2 - us[0] * k;
@@ -948,10 +962,10 @@ export function renderGates(canvas: HTMLCanvasElement, scenes: [GateScene, GateS
   const out: Anchor[] = [];
   hiResRender(canvas, W, H, scale, (base) => {
     scenes.forEach((scene, i) => {
-      const y0 = i ? lays[0].y1 : 0;
+      const y0 = from[i];
       setPalette(!!scene.war);
       try {
-        const view: View = { k, ox: ox - y0 * k, oy: oy + (y0 / 2) * k, x1, arcY: mid - y0, arcR, first: i === 0, last: i === 1 };
+        const view: View = { k, ox: ox - y0 * k, oy: oy + (y0 / 2) * k, x1, arcY: mid - y0, arcR, first: i === 0, last: i === scenes.length - 1 };
         const [u, v] = withPalette(!!scene.war, () => drawGate(base, scene, t, view));
         out.push({ x: (u / W) * 100, y: (v / H) * 100 });
       } finally {
@@ -1048,7 +1062,11 @@ export function drawGate(canvas: HTMLCanvasElement, scene: GateScene, t: number,
   for (let i = 0; i < 260; i++) s.px(hash(`gx${i}`) * x1, y0 + 0.6 + hash(`gy${i}`) * (y1 - 1.2), 0.03, 1, 1, i % 3 ? JOINT : [150, 155, 160]);
   // Service road along the terminal, under the bridges.
   drawRoad(s, road, y0 + 0.5, y1 - 0.5);
+  const party = m?.holiday ?? null;
+  const place0 = { sx0, x1, y1, XN, YP, L };
+  if (party) holidayGround(s, party, place0, t);
   // Lead-in line, stop marks and the red equipment restraint line.
+  if (!party) {
   s.flat([[XN + 0.6, YP - 0.06], [x1 - 0.5, YP - 0.06], [x1 - 0.5, YP + 0.06], [XN + 0.6, YP + 0.06]], 0.03, PAINT_Y);
   for (const [dx, w] of [[0.6, 0.9], [1.6, 0.6], [2.6, 0.6]] as P2[]) s.flat([[XN + dx, YP - w], [XN + dx + 0.1, YP - w], [XN + dx + 0.1, YP + w], [XN + dx, YP + w]], 0.03, PAINT_Y);
   const era = { x0: road[1] + 0.5, x1: x1 - 0.8, y0: YP - span - 0.9, y1: YP + span + 0.9 };
@@ -1066,6 +1084,7 @@ export function drawGate(canvas: HTMLCanvasElement, scene: GateScene, t: number,
     for (const [a0, b0, a1, b1] of [[wx0, wy0, wx1, wy0 + 0.06], [wx0, wy1 - 0.06, wx1, wy1], [wx0, wy0, wx0 + 0.06, wy1], [wx1 - 0.06, wy0, wx1, wy1]]) s.flat([[a0, b0], [a1, b0], [a1, b1], [a0, b1]], 0.03, PAINT_Y);
     for (let x = wx0 + 1.9; x < wx1 - 0.5; x += 1.9) s.flat([[x, wy0], [x + 0.05, wy0], [x + 0.05, wy0 + 0.5], [x, wy0 + 0.5]], 0.03, PAINT_Y);
   }
+  }
   // Hatched zone where the bridge wheels drive.
   if (nb && m) {
     const d = planeDoors(m);
@@ -1078,7 +1097,7 @@ export function drawGate(canvas: HTMLCanvasElement, scene: GateScene, t: number,
   }
   // Walkway for passengers who walk to small planes.
   const walk: { door: number; path: P2[] }[] = [];
-  if (m && (tier <= 2 || mil)) {
+  if (m && !party && (tier <= 2 || mil)) {
     const yWalk = YP + span + 1.6;
     const t0a = m.wing.mount === "high" ? doors!.boarding.a : geo!.TE(fw + 0.4) + 0.35;
     const targets = mil ? (m.ramp ? [prof!.t0 + prof!.tailT * 0.65 + 1.2] : m.fighter || m.canopy ? [] : [doors!.boarding.a]) : tier === 0 ? [t0a] : tier === 1 ? [doors!.boarding.a] : m.engines.kind === "rear-jet" ? [doors!.main[0].a] : [doors!.main[0].a, doors!.rear.a];
@@ -1201,7 +1220,7 @@ export function drawGate(canvas: HTMLCanvasElement, scene: GateScene, t: number,
   const halfW = (text: string, gg: number) => ((textSize(text, gg).w + gg * 4) * zoom) / 2 / k;
   const zSign = (GLASS_Z1 + TERM_TOP) / 2;
   const flightOn = !!m && scene.anim?.phase !== "park" && !scene.anim?.away;
-  const vdgs = closed ? "CLOSED" : m && flightOn && m.military ? m.id.slice(2).toUpperCase().slice(0, 7) : m && flightOn ? m.id.replace("plus", "+").toUpperCase().slice(0, 7) : "WAIT";
+  const vdgs = closed ? "CLOSED" : party && flightOn ? (party === "winter" ? "GIFTS" : "LAGOON") : m && flightOn && m.military ? m.id.slice(2).toUpperCase().slice(0, 7) : m && flightOn ? m.id.replace("plus", "+").toUpperCase().slice(0, 7) : "WAIT";
   const gateText = war ? `STAND ${code}` : `GATE ${code}`;
   // On a narrow stand the signs move to the right, so they stay on the facade.
   const shift = Math.max(0, YP + halfW(vdgs, g) + 2 * halfW(gateText, g + 1) + 0.8 - (y1 - 0.5));
@@ -1210,7 +1229,7 @@ export function drawGate(canvas: HTMLCanvasElement, scene: GateScene, t: number,
   sign(gateY, zSign, gateText, [248, 206, 52], [28, 28, 30], g + 1);
   if (m && lv && flightOn) {
     // Departure screen hanging inside the lounge, under the gate sign.
-    const dest = DESTS[tier][Math.floor(hash(`${scene.seed}d`) * DESTS[tier].length)];
+    const dest = party ? (party === "winter" ? "LAPLAND" : "BORA BORA") : DESTS[tier][Math.floor(hash(`${scene.seed}d`) * DESTS[tier].length)];
     const fl = war
       ? `${war.branch.toUpperCase().replace(/[^A-Z0-9 ]/g, "").slice(0, 12)} SORTIE`
       : `${lv.airline.short.slice(0, 2)}${100 + Math.floor(hash(`${scene.seed}f`) * 899)} ${dest}`;
@@ -1220,7 +1239,7 @@ export function drawGate(canvas: HTMLCanvasElement, scene: GateScene, t: number,
     // This week's plane is still at the gate: boarding until Sunday night.
     if (scene.status === "building") {
       // On its own screen, next to the flight screen (towards the stand).
-      const st = war ? "SCRAMBLE" : "BOARDING";
+      const st = war ? "SCRAMBLE" : party ? "HOLIDAYS" : "BOARDING";
       const by = gateY - halfW(text, g) - halfW(st, g) - 0.35;
       if (by - halfW(st, g) > y0 + 0.8) sign(by, zScr, st, [24, 26, 32], war ? [240, 200, 90] : [120, 230, 160], g);
     }
@@ -1288,7 +1307,36 @@ export function drawGate(canvas: HTMLCanvasElement, scene: GateScene, t: number,
   // Jet bridges: a fixed glass corridor from the terminal to a rotunda, then a
   // telescopic tunnel on a wheeled drive column that swings to the door.
   const bridges = bridgesOf(m, tier);
-  if (m && doors && prof) {
+  if (m && party) {
+    // Snow and gifts, or a beach: still pictures, drawn once for each side of the plane.
+    const key = `${party}|${GATE_W}|${GATE_H}|${k.toFixed(4)}|${ox.toFixed(2)}|${oy.toFixed(2)}|${s.rot.toFixed(3)}|${x1}`;
+    let layers = propCache.get(key);
+    const middle = XN + L / 2 + YP;
+    if (!layers) {
+      if (propCache.size >= 8) propCache.delete(propCache.keys().next().value!);
+      const props = holidayProps(party, place0).map((o) => ({ ...o, d: o.x + o.y + (o.bias ?? 0) })).sort((a, b) => a.d - b.d);
+      layers = [true, false].map((behind) => {
+        const cv = document.createElement("canvas");
+        cv.width = GATE_W;
+        cv.height = GATE_H;
+        const l = s.like(cv.getContext("2d")!);
+        props.filter((o) => o.d < middle === behind).forEach((o) => o.draw(l));
+        return cv;
+      });
+      propCache.set(key, layers);
+    }
+    const [far, close] = layers;
+    const put = (list: Obj[], d: number, draw: () => void) => list.push({ d, x: XN, y: YP, kind: "fixed", draw });
+    put(back, -900, () => ctx.drawImage(far, 0, 0));
+    put(front, -900, () => ctx.drawImage(close, 0, 0));
+    if (party === "winter") {
+      put(back, -800, () => holidayLights(s, place0, t));
+      put(front, -800, () => treeLights(s, place0, t));
+      put(front, 900, () => snowfall(s, place0, t));
+    }
+    for (const p of holidayPeople(party, place0)) put(p.x + p.y < middle ? back : front, p.x + p.y, () => p.draw(s, t));
+  }
+  if (m && doors && prof && !party) {
     const { fwd: fwdHold, aft: aftHold } = doors.cargo;
     // The vehicles, at their places around the plane.
     for (const it of equipment(m, tier, scene.seed)) {
@@ -1545,7 +1593,7 @@ export function drawGate(canvas: HTMLCanvasElement, scene: GateScene, t: number,
     // The outlined plane is the costly part and never moves: draw it once, then reuse it.
     let hit = planeCache.get(planeKey);
     if (!hit) {
-      if (planeCache.size >= 4) planeCache.delete(planeCache.keys().next().value!);
+      if (planeCache.size >= 12) planeCache.delete(planeCache.keys().next().value!);
       const before = textQueueLength();
       const pcv = document.createElement("canvas");
       pcv.width = GATE_W;

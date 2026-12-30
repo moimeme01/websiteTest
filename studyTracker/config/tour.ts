@@ -33,7 +33,7 @@ export const TOUR: TourStop[] = [
   },
   {
     title: "Your friends",
-    text: "Add friends by username. You can see who is studying, fly to their gate and chat there.",
+    text: "Add friends by username. You can see who is studying, fly to their gate, or study together in the friends' zone.",
     target: '.nav a[href$="/world"]',
     menu: true,
   },

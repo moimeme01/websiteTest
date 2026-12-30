@@ -3,6 +3,7 @@ import { useCallback, useEffect, useState } from "react";
 import Gate, { type GatePlay } from "./Gate";
 import type { GateScene } from "@/lib/gate";
 import type { WarTag } from "@/lib/war";
+import type { HolidayTag } from "@/lib/holiday";
 import GateDuo, { bubblesOf } from "./GateDuo";
 import WeekDeparture from "./WeekDeparture";
 import { api } from "@/lib/client";
@@ -14,9 +15,9 @@ import { useTimer } from "./TimerProvider";
 import type { GatePlane } from "@/lib/social";
 import { useLiveBuild } from "./useLiveBuild";
 import type { BuildClass } from "@/lib/build";
-import { PARKED, GATE_KIT, WAR_KIT, gateTier } from "@/lib/gate";
+import { PARKED, GATE_KIT, HOLIDAY_KIT, WAR_KIT, gateTier } from "@/lib/gate";
 import { getModel } from "@/lib/iso";
-import { modelFor } from "@/config/plane-models";
+import { HOLIDAY_MODELS, HOLIDAY_PLANE, modelFor } from "@/config/plane-models";
 import { fmtDuration } from "@/lib/time";
 import { Count, Pieces } from "./Motion";
 
@@ -31,6 +32,8 @@ type Props = {
   daysLeft: number;
   gateCode: string | null;
   war?: WarTag | null;
+  /** Holidays, and no study yet this week: the holiday plane stands here. */
+  holiday?: HolidayTag | null;
   /** Gate next to mine, where friends park. */
   nextCode: string | null;
   /** Last week's gate and its numbers, for the departure that opens a new week. */
@@ -47,7 +50,7 @@ let closedNow = "";
  * the plane of the class you reached, at a gate equipped for it. The next
  * plane is assembled in the hangar (focus mode); its progress is the bar below.
  */
-export default function DashboardGate({ user, baseMs, classes, weekKey, weekStartIso, status, daysLeft, gateCode, nextCode, war = null, prev = null, departed = false }: Props) {
+export default function DashboardGate({ user, baseMs, classes, weekKey, weekStartIso, status, daysLeft, gateCode, nextCode, war = null, holiday = null, prev = null, departed = false }: Props) {
   const K_EMPTY = `airport.gate.empty.${user}`;
   const K_ARRIVED = `airport.gate.arrived.${user}`;
   const K_PLANE = `airport.gate.plane.${user}`;
@@ -58,9 +61,12 @@ export default function DashboardGate({ user, baseMs, classes, weekKey, weekStar
   // The plane is placed at the gate when the first session of the week is saved.
   const placed = baseMs > 0 || status !== "building";
   const tier = g.current && placed ? sorted.findIndex((c) => c.id === g.current!.id) : -1;
-  const model = g.current && placed ? (g.next ? g.readyModel : g.targetModel) : null;
+  const earned = g.current && placed ? (g.next ? g.readyModel : g.targetModel) : null;
+  /** The holiday plane waits here until the first session of the week is saved. */
+  const party = !earned && holiday ? HOLIDAY_MODELS[holiday.season] : null;
+  const model = earned ?? party?.id ?? null;
   const gm = model ? getModel(model, 1) : null;
-  const kit = tier >= 0 && gm ? (war ? WAR_KIT[gm.fighter ? 2 : Math.min(tier, 5)] : GATE_KIT[gateTier(gm, tier)]) : null;
+  const kit = tier >= 0 && earned && gm ? (war ? WAR_KIT[gm.fighter ? 2 : Math.min(tier, 5)] : GATE_KIT[gateTier(gm, tier)]) : null;
   const modelName = model ? getModel(model, g.current?.size ?? 1).name : null;
   const pct = p.next ? Math.min(100, ((p.piecesDone + p.pieceFrac) / p.pieces) * 100) : 100;
 
@@ -76,14 +82,14 @@ export default function DashboardGate({ user, baseMs, classes, weekKey, weekStar
   useEffect(() => {
     if (!gateCode) return;
     try {
-      if (!model) localStorage.setItem(K_EMPTY, weekKey);
+      if (!earned) localStorage.setItem(K_EMPTY, weekKey);
       // The first plane of the week has just been placed: it taxis in.
-      if (model && localStorage.getItem(K_EMPTY) === weekKey && localStorage.getItem(K_ARRIVED) !== weekKey) setPlay({ kind: "arrive", to: base });
+      if (earned && localStorage.getItem(K_EMPTY) === weekKey && localStorage.getItem(K_ARRIVED) !== weekKey) setPlay({ kind: "arrive", to: base });
     } catch {
       /* private mode: no animations */
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [weekKey, model, gateCode]);
+  }, [weekKey, earned, gateCode]);
 
   // A session was saved and it finished a bigger plane: the old one leaves, the new
   // one lands. Wait until the timer dialog and the zoom are gone.
@@ -91,7 +97,7 @@ export default function DashboardGate({ user, baseMs, classes, weekKey, weekStar
   const idle = timer.state === "idle" && !flying;
   const swapTo = (from: { model: string; tier: number }) => setPlay({ kind: "swap", from: { ...base, model: from.model, tier: from.tier }, to: base, name: g.current?.name ?? "plane" });
   useEffect(() => {
-    if (!gateCode || !model || play || !idle) return;
+    if (!gateCode || !earned || play || !idle) return;
     try {
       const was = JSON.parse(localStorage.getItem(K_PLANE) ?? "null") as { week: string; model: string; tier: number } | null;
       localStorage.setItem(K_PLANE, JSON.stringify({ week: weekKey, model, tier }));
@@ -126,7 +132,7 @@ export default function DashboardGate({ user, baseMs, classes, weekKey, weekStar
     const a = () => model && setPlay({ kind: "arrive", to: base });
     // The class before this one (or, with the smallest plane, the same one again).
     const c = () => {
-      if (!model) return;
+      if (!earned) return;
       const before = sorted[Math.max(0, tier - 1)];
       const old = modelFor(before.id, weekKey, !!war)?.id;
       if (old) swapTo({ model: old, tier: Math.max(0, tier - 1) });
@@ -159,7 +165,7 @@ export default function DashboardGate({ user, baseMs, classes, weekKey, weekStar
   const visitor = visitors.find((v) => v.username === guest) ?? visitors[0] ?? null;
   const duo = !!visitor && !play && !away && !!gateCode;
   const chat = useGateChat(duo ? visitor.username : null, false);
-  const mine: GatePlane = { model, tier, seed: weekKey, war, paint: war, className: g.current?.name ?? null, modelName, code: gateCode, nextCode, hoursMs: baseMs };
+  const mine: GatePlane = { model, tier, seed: weekKey, war, paint: war, className: party ? HOLIDAY_PLANE : g.current?.name ?? null, modelName, code: gateCode, nextCode, hoursMs: baseMs };
   useEffect(() => {
     if (!visitors.length) setAway(false);
   }, [visitors.length]);
@@ -185,6 +191,11 @@ export default function DashboardGate({ user, baseMs, classes, weekKey, weekStar
       {war && (
         <div className="war-banner" role="note">
           <span aria-hidden="true">★</span> {war.period}: the airport is at war. This week flies for the {war.country} {war.branch}.
+        </div>
+      )}
+      {party && (
+        <div className={`holiday-note ${holiday!.season}`} role="note">
+          <b>{holiday!.period}</b> Enjoy the break. The {party.name.toLowerCase()} is at your gate, and it only comes for the holidays.
         </div>
       )}
       <div id="gate-hero" className="gate-hero">
@@ -213,7 +224,7 @@ export default function DashboardGate({ user, baseMs, classes, weekKey, weekStar
               ? "Closed gate"
               : model && g.current
                 ? `Gate ${gateCode}: your ${g.current.name} (${modelName}) at the gate, ${kit?.line ?? ""}`
-                : `Gate ${gateCode}: empty stand, waiting for your first hour of study`
+                : party ? `Gate ${gateCode}: the ${party.name}, a plane for the holidays` : `Gate ${gateCode}: empty stand, waiting for your first hour of study`
           }
         />
         )}
@@ -251,6 +262,10 @@ export default function DashboardGate({ user, baseMs, classes, weekKey, weekStar
                 At the gate: <b>{g.current.name}</b>
                 {modelName ? ` · ${modelName}` : ""} · {war ? `${kit.seats} crew` : `${kit.seats} seats`}
               </>
+            ) : party ? (
+              <>
+                At the gate: <b>{HOLIDAY_PLANE}</b> · {party.name}
+              </>
             ) : (
               <>Empty stand: one hour of study brings the first plane</>
             )}
@@ -261,6 +276,7 @@ export default function DashboardGate({ user, baseMs, classes, weekKey, weekStar
         </div>
         {finished && <div className="gate-ready" role="status">Your {p.current!.name} is finished. It flies in when you save this session.</div>}
         {kit && <div className="lbl gate-kit">{kit.line}</div>}
+        {party && <div className="lbl gate-kit">{HOLIDAY_KIT[holiday!.season]}. If you study this week, your own plane comes instead.</div>}
         <Pieces key={p.next?.id} total={p.pieces} done={p.piecesDone + p.pieceFrac} delay={600} />
         <div className="between lbl">
           <span>{p.next ? `In the hangar: ${p.next.name}, piece ${Math.min(p.pieces, p.piecesDone + 1)}/${p.pieces} · ${fmtDuration(p.msToNextClass)} to go` : "Biggest plane reached: the gate is complete"}</span>
