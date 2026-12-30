@@ -19,7 +19,6 @@ import type { WarTag } from "./war";
 import { contours, makeLand, type Disc, type IslandId, type Land } from "./island";
 import { SLAB, drawBridge, drawLand, drawRunway, drawWaters, fillLoops, sightObjects, sightsOf, treeObjects } from "./island-draw";
 import { drawMapCar } from "./studying";
-import { islandHoliday } from "./holiday-scene";
 export function getModel(id: string | null | undefined, size: number): PlaneModel {
   const found = findModel(id);
   if (found) return found;
@@ -849,20 +848,12 @@ export type IslandGeo = {
   link: number;
   /** Is this spot paved? */
   paved: (x: number, y: number) => boolean;
-  /** Is it land, a little away from the coast? */
-  dry: (x: number, y: number) => boolean;
   /** Buildings to go around: round ones, and the walkways between them. */
   round: { x: number; y: number; r: number }[];
   walks: { a: P2; b: P2 }[];
-  /** `root`, `tip`: how far behind the nose the wing starts and ends. `wing`: from the middle of the plane to a wing tip. */
-  gates: { key: string; x: number; y: number; ang: number; length: number; root: number; tip: number; wing: number }[];
+  gates: { key: string; x: number; y: number; ang: number; length: number }[];
   /** First free stand after this week's gate: where a visitor parks. */
   free: { x: number; y: number; ang: number } | null;
-};
-
-const wingOf = (m: PlaneModel) => {
-  const root = (m.length * m.wing.pos + m.wing.chord / 2) * ISLAND_PS;
-  return { root, tip: root + (m.wing.sweep * m.wing.span - m.wing.chord / 4) * ISLAND_PS, wing: m.wing.span * ISLAND_PS };
 };
 
 /** The island in slices, back to front: `ground`, then layers with the depth (x + y) they reach. */
@@ -995,7 +986,6 @@ function drawIsland(canvas: HTMLCanvasElement, model: IsoModel, k: number, opts:
     tarmac: { x0: AX0, y0: runway.y1 + 6, x1: AX1, y1: AY1 },
     runway: { x0: runway.x0, x1: runway.x1, y: RY },
     link: land.link,
-    dry: (x, y) => land.at(x, y) < -4,
     paved: (x, y) => paved(x, y) < -1 || (Math.abs(x - land.link) < 4 && y < roadTop + 8),
     round: [],
     walks: [],
@@ -1062,7 +1052,7 @@ function drawIsland(canvas: HTMLCanvasElement, model: IsoModel, k: number, opts:
       for (const g of sp.gates) {
         if (!g.visible) continue;
         const { w, nx, ny, ga, L } = g;
-        geo.gates.push({ key: w.key, x: nx, y: ny, ang: ga, length: L, ...wingOf(getModel(w.model, w.size)) });
+        geo.gates.push({ key: w.key, x: nx, y: ny, ang: ga, length: L });
         const cxp = nx + Math.cos(ga) * L * 0.5;
         const cyp = ny + Math.sin(ga) * L * 0.5;
         objs.push({ depth: -500, draw: () => s.flat(frame(nx, ny, ga).rect(0.5, 2.5, -0.25, 0.25), 0.05, C.stand) });
@@ -1091,13 +1081,6 @@ function drawIsland(canvas: HTMLCanvasElement, model: IsoModel, k: number, opts:
               colors.forEach((c, i) => s.cube(fx + 0.12 + i, fy - 0.1, fx + 1.12 + i, fy + 0.1, 5.4, 7.4, hex(c)));
             },
           });
-        }
-        const party = w.model ? getModel(w.model, 1).holiday : null;
-        if (party) {
-          // A holiday week without study: snow and fir trees, or sand, water and palms.
-          const { ground, props } = islandHoliday(party, frame(nx, ny, ga), L, Math.max(5, getModel(w.model, 1).wing.span * ISLAND_PS * 0.8));
-          objs.push({ depth: -600, draw: () => ground(s) });
-          for (const p of props) objs.push({ depth: p.x + p.y, draw: () => p.draw(s) });
         }
         if (w.studying) {
           const [x, y] = frame(nx, ny, ga).at(L + 3, 0);

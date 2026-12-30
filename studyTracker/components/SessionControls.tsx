@@ -1,12 +1,8 @@
 "use client";
 import { useState } from "react";
-import { useRouter } from "next/navigation";
 import BoardingPass, { TicketIcon } from "./BoardingPass";
 import { useTimer } from "./TimerProvider";
-import StartChoice, { keepZoneJob } from "./StartChoice";
-import { useSocial } from "./SocialProvider";
 import { fmtClock } from "@/lib/time";
-import type { Job } from "@/lib/job";
 
 export function PlayIcon() {
   return (
@@ -18,22 +14,15 @@ export function PlayIcon() {
 
 /**
  * Start session. Its torn end, the ticket, opens the boarding pass to choose a
- * course and an activity first. That is optional. Then, if you have friends, you
- * choose where to study: the hangar or the friends' zone. `here`: no question,
- * the session starts on this page.
+ * course and an activity first. That is optional: the button itself starts at once.
  */
-export function StartButton({ here = false }: { here?: boolean }) {
+export function StartButton() {
   const { timer, busy, act } = useTimer();
-  const { friends, inZone } = useSocial();
-  const router = useRouter();
   const [open, setOpen] = useState(false);
-  /** Asking where to study, with this course and activity. */
-  const [where, setWhere] = useState<{ job: Job | null } | null>(null);
-  const begin = (job: Job | null) => (here || friends === 0 ? act("start", 0, job) : setWhere({ job }));
   const off = busy || timer.state === "stopped";
   return (
     <div className="start">
-      <button type="button" className="btn go" onClick={() => begin(null)} disabled={off}>
+      <button type="button" className="btn go" onClick={() => act("start")} disabled={off}>
         <PlayIcon /> Start session
       </button>
       <button type="button" className="start-ticket" data-pass-toggle aria-expanded={open} aria-haspopup="dialog" aria-label="Choose a course and an activity" title="Choose a course and an activity" onClick={() => setOpen(!open)} disabled={off}>
@@ -46,21 +35,7 @@ export function StartButton({ here = false }: { here?: boolean }) {
           onClose={() => setOpen(false)}
           onSubmit={(job) => {
             setOpen(false);
-            begin(job);
-          }}
-        />
-      )}
-      {where && (
-        <StartChoice
-          onClose={() => setWhere(null)}
-          onAlone={() => {
-            setWhere(null);
-            act("start", 0, where.job);
-          }}
-          onFriends={() => {
-            setWhere(null);
-            keepZoneJob(where.job);
-            router.push(inZone ? "/zone?start=1" : "/world?zone=start");
+            act("start", 0, job);
           }}
         />
       )}
@@ -70,8 +45,6 @@ export function StartButton({ here = false }: { here?: boolean }) {
 
 export default function SessionControls({ showFocus = true }: { showFocus?: boolean }) {
   const { timer, elapsed, busy, act, fly } = useTimer();
-  const { inZone } = useSocial();
-  const router = useRouter();
   if (timer.state === "idle" || timer.state === "stopped") {
     return <StartButton />;
   }
@@ -89,7 +62,7 @@ export default function SessionControls({ showFocus = true }: { showFocus?: bool
         Stop &amp; save
       </button>
       {showFocus && (
-        <button type="button" className="icon-btn" onClick={() => (inZone ? router.push("/zone") : fly("in", "/focus"))} aria-label={inZone ? "Back to the friends' zone" : "Open the construction site (focus mode)"} title={inZone ? "Friends' zone" : "Focus mode"}>
+        <button type="button" className="icon-btn" onClick={() => fly("in", "/focus")} aria-label="Open the construction site (focus mode)" title="Focus mode">
           <svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true" fill="none" stroke="#1d1d1b" strokeWidth="2">
             <path d="M1 6V1h5M12 1h5v5M17 12v5h-5M6 17H1v-5" />
           </svg>

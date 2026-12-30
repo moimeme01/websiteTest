@@ -13,7 +13,6 @@ import { demoReply, refreshDemo } from "./demo";
 import { dayKey, startOfDay, weekStart } from "./time";
 import type { IsoModel } from "./iso";
 import type { WarTag } from "./war";
-import { inZone, leaveZone } from "./friends-zone";
 
 /** Someone's plane of the week, ready for the gate scene. */
 export type GatePlane = {
@@ -220,8 +219,6 @@ export function goTo(me: User, friend: User, arrived: boolean): "visitor" | "hos
     return arrived && !cur?.arrived;
   }).immediate();
   if (landed === null) return "host";
-  // A plane is only in one place.
-  leaveZone(me.id);
   // An example friend says hello when you land.
   if (landed && friend.is_demo) demoReply(friend, me.id, null, statusOf(friend).kind === "studying");
   return "visitor";
@@ -255,62 +252,9 @@ export function say(me: User, friend: User, input: unknown) {
 
 export type Visitor = Person & { plane: GatePlane; status: Status };
 
-/* ---------- "A friend has started studying" ---------- */
-
-/** Only a start this recent is announced. An older one is just in the bell. */
-const ANNOUNCE_MS = 5 * 60_000;
-/** Stopped and started again within this time: the same study moment, so no second announcement. */
-const SAME_MS = 10 * 60_000;
-
-export type StudyStart = Person & {
-  /** Id of their session. */
-  id: number;
-  startedAt: string;
-  onBreak: boolean;
-  course: string | null;
-  color: string | null;
-  plane: Pick<GatePlane, "model" | "seed" | "paint">;
-  /** Not yet seen in the bell. */
-  unread: boolean;
-  /** Worth a boarding pass on the screen. */
-  announce: boolean;
-};
-
-/**
- * Friends with a running session, newest first. People who hide that they are
- * studying are left out, and so are the example friends, who start sessions all
- * day long.
- */
-export function studyStarts(uid: number): StudyStart[] {
-  const mine = getSettings(uid);
-  if (!mine.notifyFriends) return [];
-  const rows = db()
-    .prepare(
-      `SELECT u.id AS uid, s.id, s.start_at AS startedAt,
-         (SELECT MAX(o.end_at) FROM sessions o WHERE o.user_id = u.id AND o.end_at IS NOT NULL) AS lastEnd
-       FROM friendships f
-       JOIN users u ON u.id = CASE WHEN f.from_id = @uid THEN f.to_id ELSE f.from_id END
-       JOIN sessions s ON s.user_id = u.id AND s.end_at IS NULL
-       WHERE f.accepted = 1 AND (f.from_id = @uid OR f.to_id = @uid) AND u.disabled = 0 AND u.is_demo = 0
-       ORDER BY s.id DESC LIMIT 30`,
-    )
-    .all({ uid }) as { uid: number; id: number; startedAt: string; lastEnd: string | null }[];
-  return rows.flatMap((r) => {
-    const u = userById(r.uid);
-    if (!u) return [];
-    const st = statusOf(u);
-    if (st.kind !== "studying" && st.kind !== "break") return []; // they don't share it
-    const { model, seed, paint } = travelPlane(u.id);
-    const start = Date.parse(r.startedAt);
-    const again = !!r.lastEnd && start - Date.parse(r.lastEnd) < SAME_MS;
-    return [{ username: u.username, name: u.name, demo: false, id: r.id, startedAt: r.startedAt, onBreak: st.kind === "break", course: st.course, color: st.color, plane: { model, seed, paint }, unread: r.id > mine.bellSeen, announce: !again && Date.now() - start < ANNOUNCE_MS }];
-  });
-}
-
-/** What every page checks now and then: requests, planes parked at my gate, planes on their way to it, and friends who study. */
-export function pulse(uid: number): { /** Friends with an account, example ones included. */ friends: number; /** My plane is at the friends' zone. */ inZone: boolean; requests: number; visitors: Visitor[]; incoming: Person[]; studying: StudyStart[] } {
+/** What every page checks now and then: requests, planes parked at my gate and planes on their way to it. */
+export function pulse(uid: number): { requests: number; visitors: Visitor[]; incoming: Person[] } {
   const n = (db().prepare("SELECT COUNT(*) n FROM friendships f JOIN users u ON u.id = f.from_id WHERE f.to_id = ? AND f.accepted = 0 AND u.disabled = 0").get(uid) as { n: number }).n;
   const incoming = guestsOf(uid, false).map((u) => ({ username: u.username, name: u.name, demo: !!u.is_demo }));
-  const friends = (db().prepare("SELECT COUNT(*) n FROM friendships f JOIN users u ON u.id = CASE WHEN f.from_id = @uid THEN f.to_id ELSE f.from_id END WHERE f.accepted = 1 AND (f.from_id = @uid OR f.to_id = @uid) AND u.disabled = 0").get({ uid }) as { n: number }).n;
-  return { friends, inZone: inZone(uid), requests: n, incoming, studying: studyStarts(uid), visitors: visitorsOf(uid).map((u) => ({ username: u.username, name: u.name, demo: !!u.is_demo, plane: travelPlane(u.id), status: statusOf(u) })) };
+  return { requests: n, incoming, visitors: visitorsOf(uid).map((u) => ({ username: u.username, name: u.name, demo: !!u.is_demo, plane: travelPlane(u.id), status: statusOf(u) })) };
 }

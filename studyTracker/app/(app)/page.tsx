@@ -149,7 +149,6 @@ export default async function DashboardPage() {
             gateCode={cur?.code ?? null}
             nextCode={cur ? `${cur.satellite}${cur.gate + 1}` : null}
             war={s.plane.war}
-            holiday={s.plane.holiday}
             prev={s.plane.prev}
             departed={s.plane.departed}
           />

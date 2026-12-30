@@ -3,9 +3,8 @@ import { useState } from "react";
 import Link from "next/link";
 import Island from "@/components/Island";
 import PlaneThumb from "@/components/PlaneThumb";
-import { HOLIDAY_MODELS, PLANE_MODELS, WAR_MODELS } from "@/config/plane-models";
+import { PLANE_MODELS, WAR_MODELS } from "@/config/plane-models";
 import type { WarTag } from "@/lib/war";
-import { HOLIDAY_KIT } from "@/lib/gate";
 import type { AirportWeek, AirportYear } from "@/lib/airport";
 import type { IsoModel } from "@/lib/iso";
 import { fmtDuration, WEEKDAYS } from "@/lib/time";
@@ -46,8 +45,7 @@ export default function AirportView({ year, model, island, years, classes }: Pro
 
   const t = year.terminals[term];
   const anyWar = year.weeks.some((w) => w.war);
-  const guests = Object.values(HOLIDAY_MODELS).filter((m) => year.weeks.some((w) => w.modelId === m.id));
-  const allModels = guests.length + classes.reduce((n, c) => n + (PLANE_MODELS[c.id]?.length ?? 0) + (anyWar ? WAR_MODELS[c.id]?.length ?? 0 : 0), 0);
+  const allModels = classes.reduce((n, c) => n + (PLANE_MODELS[c.id]?.length ?? 0) + (anyWar ? WAR_MODELS[c.id]?.length ?? 0 : 0), 0);
   const collected = new Map<string, number>();
   const lastWeek = new Map<string, string>();
   const lastWar = new Map<string, WarTag | null>();
@@ -121,7 +119,7 @@ export default function AirportView({ year, model, island, years, classes }: Pro
                     </div>
                     <div className="gates">
                       {s.weeks.filter((w) => w.status !== "future" && w.status !== "unopened").map((w) => (
-                        <button key={w.key} type="button" className={`gate ${w.status}${w.war ? " war" : ""}${w.holiday ? " holiday" : ""}`} aria-pressed={w.key === selKey} onClick={() => select(w.key)}>
+                        <button key={w.key} type="button" className={`gate ${w.status}${w.war ? " war" : ""}`} aria-pressed={w.key === selKey} onClick={() => select(w.key)}>
                           {w.code}
                           <small>{w.status === "future" || w.status === "unopened" ? w.range.split(" – ")[0] : fmtDuration(w.hoursMs, { zero: "0h" })}</small>
                         </button>
@@ -167,7 +165,7 @@ export default function AirportView({ year, model, island, years, classes }: Pro
                       </td>
                       <td>{fmtDuration(w.hoursMs, { zero: "0h" })}</td>
                       <td style={{ color: w.status === "wreck" ? "#ff8a7a" : w.status === "building" ? "#ffd166" : "#7fe0a6" }}>
-                        {w.status === "building" ? <span className="boarding">{w.holiday ? "HOLIDAYS" : w.war ? "SCRAMBLE" : "BOARDING"}</span> : w.status === "wreck" ? (w.war ? "GROUNDED" : "CANCELLED") : w.holiday ? "ON HOLIDAY" : w.war ? "ON MISSION" : w.closedEarly ? "DEPARTED EARLY" : "DEPARTED"}
+                        {w.status === "building" ? <span className="boarding">{w.war ? "SCRAMBLE" : "BOARDING"}</span> : w.status === "wreck" ? (w.war ? "GROUNDED" : "CANCELLED") : w.war ? "ON MISSION" : w.closedEarly ? "DEPARTED EARLY" : "DEPARTED"}
                       </td>
                     </tr>
                   ))}
@@ -218,25 +216,6 @@ export default function AirportView({ year, model, island, years, classes }: Pro
                   </div>
                 );
               })}
-              {guests.length > 0 && (
-                <div>
-                  <div className="row" style={{ marginBottom: 6 }}>
-                    <b className="num">Holidays</b>
-                    <span className="lbl">Only in a holiday week without study</span>
-                  </div>
-                  <div className="hangar">
-                    {guests.map((m) => (
-                      <figure key={m.id} className="hangar-slot got">
-                        <PlaneThumb model={m.id} seed={lastWeek.get(m.id)} alt={m.name} />
-                        <figcaption>
-                          {m.name}
-                          <span className="lbl">× {collected.get(m.id) ?? 0} this year</span>
-                        </figcaption>
-                      </figure>
-                    ))}
-                  </div>
-                </div>
-              )}
             </div>
           </section>
         </div>
@@ -319,12 +298,6 @@ function PlaneCard({ w, classes }: { w: AirportWeek; classes: Props["classes"] }
           <span className="lbl">{w.war.period}</span>
         </div>
       )}
-      {w.holiday && (
-        <div className="row wrap" style={{ gap: 6 }}>
-          <span className={`chip holiday ${w.holiday.season}`}>{w.holiday.period}</span>
-          <span className="lbl">{HOLIDAY_KIT[w.holiday.season]}</span>
-        </div>
-      )}
       <div className="row wrap" style={{ gap: 14 }}>
         {w.status === "wreck" ? (
           <span style={{ fontSize: 30 }} aria-hidden="true">
@@ -348,7 +321,6 @@ function PlaneCard({ w, classes }: { w: AirportWeek; classes: Props["classes"] }
         </div>
       </div>
       {w.status === "wreck" && <p style={{ margin: 0, lineHeight: 1.5 }}>No study this week. The plane never left the hangar in one piece. Cones are up and the smoke is still clearing.</p>}
-      {w.holiday && <p style={{ margin: 0, lineHeight: 1.5 }}>Holidays without study: the {w.modelName?.toLowerCase()} took this gate.</p>}
       {w.status === "building" && next && (
         <p style={{ margin: 0 }} className="muted">
           {fmtDuration(next.minHours * 3_600_000 - w.hoursMs)} more this week to upgrade to {next.name}.

@@ -7,8 +7,7 @@ import type { SchoolYear, Settings } from "@/lib/data";
 import { api } from "@/lib/client";
 import Account, { type AccountInfo } from "./Account";
 import PlaneThumb from "@/components/PlaneThumb";
-import { HOLIDAY_MODELS, PLANE_MODELS, WAR_MODELS, type PlaneModel } from "@/config/plane-models";
-import { holidayFor, seasonOf, type HolidayPeriod } from "@/lib/holiday";
+import { PLANE_MODELS, WAR_MODELS, type PlaneModel } from "@/config/plane-models";
 import { DEFAULT_BRANCHES, warPeriods, type BlocusPeriod } from "@/lib/war";
 
 type Props = {
@@ -232,8 +231,6 @@ function Airport({ settings, classes, terminalNames, weekEnded }: Omit<Props, "s
         </div>
       </section>
 
-      <Holidays settings={settings} />
-
       <Blocus settings={settings} />
 
       <section className="card">
@@ -406,7 +403,7 @@ function Hangar({ classes, blocus }: { classes: { id: string; name: string; minH
 }
 
 /** Mondays (yyyy-mm-dd) of the weeks touched by a period. */
-function periodWeeks(p: { start: string; end: string }) {
+function periodWeeks(p: BlocusPeriod) {
   if (!p.start || !p.end || p.end < p.start) return [];
   const d = new Date(`${p.start}T12:00:00Z`);
   d.setUTCDate(d.getUTCDate() - ((d.getUTCDay() + 6) % 7));
@@ -416,96 +413,6 @@ function periodWeeks(p: { start: string; end: string }) {
     d.setUTCDate(d.getUTCDate() + 7);
   }
   return out;
-}
-
-const fmtDay = (k: string) => new Date(`${k}T12:00:00Z`).toLocaleDateString("en-GB", { day: "numeric", month: "short" });
-
-function Holidays({ settings }: { settings: Settings }) {
-  const [list, setList] = useState<HolidayPeriod[]>(settings.holidays ?? []);
-  const save$ = useSave();
-  const upd = (i: number, patch: Partial<HolidayPeriod>) => setList(list.map((p, j) => (j === i ? { ...p, ...patch } : p)));
-  const add = () => {
-    const iso = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
-    const start = iso(new Date());
-    setList([...list, { id: `h${Date.now()}`, name: seasonOf(start) === "summer" ? "Summer holidays" : "Winter holidays", start, end: iso(new Date(Date.now() + 13 * 86_400_000)) }]);
-  };
-  return (
-    <section className="card">
-      <h2>Holiday periods</h2>
-      <p className="muted" style={{ marginTop: -4, lineHeight: 1.5 }}>
-        Holiday weeks are normal weeks: same gate, and your hours count as always. Only when you don&apos;t study at all during one, a plane made for the holidays takes the gate instead of a wreck.
-      </p>
-      <div className="row wrap holiday-planes">
-        {(["winter", "summer"] as const).map((k) => (
-          <figure key={k} className="hangar-slot got">
-            <PlaneThumb model={HOLIDAY_MODELS[k].id} seed="settings" alt={HOLIDAY_MODELS[k].name} />
-            <figcaption>
-              {HOLIDAY_MODELS[k].name}
-              <span className="lbl">{k === "winter" ? "October to March" : "April to September"}</span>
-            </figcaption>
-          </figure>
-        ))}
-      </div>
-      {list.length === 0 && <p className="lbl">No holidays yet.</p>}
-      <div className="col" style={{ gap: 12 }}>
-        {list.map((p, i) => {
-          const weeks = periodWeeks(p);
-          const planes = [...new Set(weeks.map((w) => HOLIDAY_MODELS[holidayFor(w, [p])?.season ?? "winter"].name))];
-          return (
-            <div key={p.id} className="blocus-card">
-              <div className="row wrap" style={{ gap: 10 }}>
-                <label className="field" style={{ flex: "1 1 180px" }}>
-                  Name
-                  <input className="in" value={p.name} maxLength={60} onChange={(e) => upd(i, { name: e.target.value })} />
-                </label>
-                <label className="field">
-                  From
-                  <input className="in" type="date" value={p.start} onChange={(e) => upd(i, { start: e.target.value })} />
-                </label>
-                <label className="field">
-                  To
-                  <input className="in" type="date" value={p.end} onChange={(e) => upd(i, { end: e.target.value })} />
-                </label>
-              </div>
-              <div className="between wrap" style={{ marginTop: 8, alignItems: "center" }}>
-                <span className="lbl">
-                  {weeks.length > 0 && (
-                    <>
-                      {weeks.length} {weeks.length === 1 ? "week" : "weeks"}, from Monday {fmtDay(weeks[0])} · {planes.join(", then ")}
-                    </>
-                  )}
-                </span>
-                <button className="btn ghost sm" type="button" onClick={() => setList(list.filter((_, j) => j !== i))}>
-                  Remove
-                </button>
-              </div>
-            </div>
-          );
-        })}
-      </div>
-      <div className="row wrap" style={{ marginTop: 14 }}>
-        <button className="btn ghost" type="button" onClick={add} disabled={list.length >= 20}>
-          + Add holidays
-        </button>
-        <button
-          className="btn"
-          type="button"
-          disabled={save$.busy}
-          onClick={() =>
-            save$.run(async () => {
-              for (const p of list) if (!p.start || !p.end || p.end < p.start) throw new Error(`Check the dates of "${p.name}": the end must be after the start.`);
-              const sorted = [...list].sort((a, b) => a.start.localeCompare(b.start));
-              for (let j = 1; j < sorted.length; j++) if (sorted[j].start <= sorted[j - 1].end) throw new Error(`"${sorted[j - 1].name}" and "${sorted[j].name}" overlap.`);
-              await api("/api/settings", "PUT", { holidays: sorted });
-            })
-          }
-        >
-          Save holidays
-        </button>
-        {save$.status}
-      </div>
-    </section>
-  );
 }
 
 function Blocus({ settings }: { settings: Settings }) {

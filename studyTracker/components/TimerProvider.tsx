@@ -311,7 +311,7 @@ export default function TimerProvider({ user, options, children }: { user: strin
       // Changing page needs the server: without it, stay here.
       if (!sent) return;
       // A new session flies you into the construction site; stopping flies you back out.
-      if (action === "start" && pathRef.current !== "/focus" && pathRef.current !== "/zone") fly("in", "/focus");
+      if (action === "start" && pathRef.current !== "/focus") fly("in", "/focus");
       if (action === "stop" && pathRef.current === "/focus") fly("out", "/");
     },
     [apply, router, fly, flush, keepQueue],

@@ -96,7 +96,7 @@ export default function FocusView({ baseMs, classes, weekKey, weekStartIso, stat
               </button>
             </>
           ) : (
-            <StartButton here />
+            <StartButton />
           )}
           <button type="button" className="btn ghost sm" onClick={() => fly("out", "/")}>
             Dashboard <span className="lbl">Esc</span>

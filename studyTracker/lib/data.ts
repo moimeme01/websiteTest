@@ -4,7 +4,6 @@ import { PLANE_CLASSES } from "@/config/planes";
 import { DEFAULT_DAILY_GOAL_MIN, DEFAULT_TERMINALS, DEFAULT_WEEKLY_GOAL_H, SCHOOL_YEAR_START_MONTH } from "@/config/airport";
 import { dayKey, weekStart } from "./time";
 import type { BlocusPeriod } from "./war";
-import type { HolidayPeriod } from "./holiday";
 import { cleanJob, type Job } from "./job";
 
 /**
@@ -58,8 +57,6 @@ export type Settings = {
   blocus: BlocusPeriod[];
   /** Blocus periods removed from the list after they started: their weeks stay military. */
   blocusPast: BlocusPeriod[];
-  /** Holiday periods, see lib/holiday.ts. */
-  holidays: HolidayPeriod[];
   /** Last app version whose "What's new" the user has seen. */
   seenVersion: string;
   /** The tour of the first visit was closed, see config/tour.ts. */
@@ -69,10 +66,6 @@ export type Settings = {
   /** What friends see: that you are studying right now, and which course. */
   shareStudying: boolean;
   shareCourse: boolean;
-  /** Tell me when a friend starts studying (boarding pass and bell). */
-  notifyFriends: boolean;
-  /** Newest friend session seen in the bell: later ones count as new. */
-  bellSeen: number;
 };
 
 /* ---------- Sessions ---------- */
@@ -317,14 +310,11 @@ function defaults(): Settings {
     earlyEnds: {},
     blocus: [],
     blocusPast: [],
-    holidays: [],
     seenVersion: "",
     tourSeen: false,
     recapWeek: "",
     shareStudying: true,
     shareCourse: true,
-    notifyFriends: true,
-    bellSeen: 0,
   };
 }
 
@@ -392,16 +382,10 @@ function clean<K extends keyof Settings>(key: K, v: unknown): unknown {
       return periods(v, 6);
     case "blocusPast":
       return periods(v, 60);
-    case "holidays":
-      if (!Array.isArray(v) || v.length > 20) throw bad();
-      return v.map((p: HolidayPeriod) => ({ id: text(p.id, 80), name: text(p.name, 60), start: isDay(p.start) ? p.start : "", end: isDay(p.end) ? p.end : "" }));
     case "shareStudying":
     case "shareCourse":
-    case "notifyFriends":
     case "tourSeen":
       return !!v;
-    case "bellSeen":
-      return num(v, 0, Number.MAX_SAFE_INTEGER, 0);
     default:
       return text(v, 60);
   }

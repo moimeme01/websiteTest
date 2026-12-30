@@ -1,29 +1,22 @@
 "use client";
-import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
+import { createContext, useCallback, useContext, useEffect, useState } from "react";
 import { api } from "@/lib/client";
-import type { Person, StudyStart, Visitor } from "@/lib/social";
+import type { Person, Visitor } from "@/lib/social";
 
-type Data = { /** How many friends I have (null: not known yet). */ friends: number | null; /** My plane is at the friends' zone. */ inZone: boolean; requests: number; visitors: Visitor[]; /** Friends flying to my gate right now. */ incoming: Person[]; /** Friends with a running session, newest first. */ studying: StudyStart[] };
+type Data = { requests: number; visitors: Visitor[]; /** Friends flying to my gate right now. */ incoming: Person[] };
 type Social = Data & { reload: () => Promise<void> };
-const Ctx = createContext<Social>({ friends: null, inZone: false, requests: 0, visitors: [], incoming: [], studying: [], reload: async () => {} });
+const Ctx = createContext<Social>({ requests: 0, visitors: [], incoming: [], reload: async () => {} });
 export const useSocial = () => useContext(Ctx);
 
 const EVERY_MS = 12_000;
 /** Somebody is about to land: look more often. */
 const SOON_MS = 2_500;
-/** In a background tab, for the notifications of the computer. */
-const HIDDEN_MS = 30_000;
 
-/** Can this browser show notifications outside the page, and may we? (Only over https, or on localhost.) */
-export const desktopState = (): NotificationPermission | "none" => (typeof window !== "undefined" && window.isSecureContext && "Notification" in window ? Notification.permission : "none");
-
-/** Friend requests and planes parked at your gate, checked while the page is visible (and in the background when the computer may show notifications). */
+/** Friend requests and planes parked at your gate, checked while the page is visible. */
 export default function SocialProvider({ children }: { children: React.ReactNode }) {
-  const [data, setData] = useState<Data>({ friends: null, inZone: false, requests: 0, visitors: [], incoming: [], studying: [] });
-  const last = useRef(0);
+  const [data, setData] = useState<Data>({ requests: 0, visitors: [], incoming: [] });
   const reload = useCallback(async () => {
-    if (document.visibilityState !== "visible" && (desktopState() !== "granted" || Date.now() - last.current < HIDDEN_MS)) return;
-    last.current = Date.now();
+    if (document.visibilityState !== "visible") return;
     try {
       const d = await api<Data>("/api/pulse");
       setData((old) => (JSON.stringify(old) === JSON.stringify(d) ? old : d));
@@ -35,13 +28,7 @@ export default function SocialProvider({ children }: { children: React.ReactNode
   useEffect(() => {
     reload();
     const id = setInterval(reload, soon ? SOON_MS : EVERY_MS);
-    // Back on the page: no need to wait for the next check.
-    const seen = () => document.visibilityState === "visible" && reload();
-    document.addEventListener("visibilitychange", seen);
-    return () => {
-      clearInterval(id);
-      document.removeEventListener("visibilitychange", seen);
-    };
+    return () => clearInterval(id);
   }, [reload, soon]);
   return <Ctx.Provider value={{ ...data, reload }}>{children}</Ctx.Provider>;
 }

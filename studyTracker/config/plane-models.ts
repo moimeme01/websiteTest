@@ -45,8 +45,6 @@ export type PlaneModel = {
   rotodome?: boolean;
   /** Rear cargo ramp under an upswept tail (military transports). */
   ramp?: boolean;
-  /** Only for holiday weeks without study (see lib/holiday.ts): "winter" wears a gift bow, "summer" stands on floats. */
-  holiday?: "winter" | "summer";
   doubleDeck?: boolean;
   windows?: boolean;
   colors: { body: string; belly: string; stripe: string; fin: string; engine?: string };
@@ -364,28 +362,6 @@ export const WAR_MODELS: Record<string, PlaneModel[]> = {
   ],
 };
 
-/* ---------- Holidays: one plane per season, for a holiday week without study ---------- */
-export const HOLIDAY_MODELS: Record<"winter" | "summer", PlaneModel> = {
-  winter: {
-    id: "h-gift", name: "Gift express",
-    length: 12, width: 2.4, height: 2.3,
-    wing: { pos: 0.36, span: 7.4, chord: 2.1, sweep: 0.05, mount: "low" },
-    engines: { kind: "wing-prop", count: 2 },
-    tail: "low", holiday: "winter",
-    colors: { body: "#c9302c", belly: "#f6f1e6", stripe: "#f3c33c", fin: "#2f7d4a", engine: "#f6f1e6" },
-  },
-  summer: {
-    id: "h-seaplane", name: "Lagoon seaplane",
-    length: 11.2, width: 1.9, height: 2,
-    wing: { pos: 0.34, span: 7.6, chord: 2, sweep: 0, mount: "high" },
-    engines: { kind: "wing-prop", count: 2 },
-    tail: "low", holiday: "summer",
-    colors: { body: "#fbf6ea", belly: "#f4b93e", stripe: "#1f8f9c", fin: "#1f8f9c", engine: "#f4b93e" },
-  },
-};
-/** Class name shown for them. */
-export const HOLIDAY_PLANE = "Holiday plane";
-
 /** Weeks since 1970 for a "yyyy-mm-dd" key (null for other seeds). */
 export function weekOrdinal(weekKey: string): number | null {
   const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(weekKey);
@@ -425,9 +401,9 @@ export function modelFor(classId: string, weekKey: string, war = false): PlaneMo
   return list[pickForWeek(list.length, weekKey, war ? `war|${classId}` : classId)];
 }
 
-/** Every model, peace, war and holidays, by id. */
+/** Every model, peace and war, by id. */
 export function findModel(id: string | null | undefined): PlaneModel | null {
   if (!id) return null;
   for (const group of [PLANE_MODELS, WAR_MODELS]) for (const list of Object.values(group)) for (const m of list) if (m.id === id) return m;
-  return Object.values(HOLIDAY_MODELS).find((m) => m.id === id) ?? null;
+  return null;
 }

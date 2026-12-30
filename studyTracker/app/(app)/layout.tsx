@@ -4,7 +4,6 @@ import SocialProvider from "@/components/SocialProvider";
 import SessionGuard from "@/components/SessionGuard";
 import EndSessionDialog from "@/components/EndSessionDialog";
 import WhatsNew from "@/components/WhatsNew";
-import FriendStarted from "@/components/FriendStarted";
 import Tour from "@/components/Tour";
 import NewPassword from "@/components/NewPassword";
 import pkg from "@/package.json";
@@ -39,7 +38,6 @@ export default async function AppLayout({ children }: { children: React.ReactNod
           </>
         )}
         <EndSessionDialog courses={courses} activities={activities} weekMs={weekMs} weekStartIso={wk.toISOString()} planeSteps={steps} />
-        <FriendStarted user={user.username} />
         <SessionGuard username={user.username} name={user.name} />
       </SocialProvider>
     </TimerProvider>

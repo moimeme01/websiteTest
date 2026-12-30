@@ -32,7 +32,7 @@ type P3 = [number, number, number];
 /* ---------- Geometry ---------- */
 
 /** Height of the fuselage bottom above the ground (top of the landing gear). */
-export const planeZ = (m: PlaneModel) => (m.holiday === "summer" ? 1.6 : m.engines.kind === "nose-prop" ? 0.55 : m.wing.mount === "high" ? 0.75 : 1.05);
+export const planeZ = (m: PlaneModel) => (m.engines.kind === "nose-prop" ? 0.55 : m.wing.mount === "high" ? 0.75 : 1.05);
 
 const isLight = (m: PlaneModel) => m.engines.kind === "nose-prop";
 const isWide = (m: PlaneModel) => m.width >= 2.6;
@@ -463,23 +463,6 @@ export function drawPlane(s: Iso, nx: number, ny: number, ang: number, m: PlaneM
   const drawGear = () => {
     if (!has(1) || !want("gear")) return;
     const bodyZ = (a: number) => G.P.bot(a) + 0.05;
-    if (m.holiday === "summer") {
-      // A seaplane: two floats on struts, the far one first.
-      const c = P.belly;
-      for (const b of [-near * 1.5, near * 1.5]) {
-        for (const a of [L * 0.27, L * 0.62]) {
-          const top = G.P.bot(a) + fh * 0.3;
-          for (let i = 0; i <= 5; i++) {
-            const q = i / 5;
-            pr(f.rect(a - 0.09, a + 0.09, b * (1 - q * 0.55) - 0.09, b * (1 - q * 0.55) + 0.09), 0.75 + (top - 0.75) * q * 0.8, 0.95 + (top - 0.75) * q * 0.8, strut);
-          }
-        }
-        const hull = (z: number, e: number): P2[] => [f.at(0.6 + e, b), f.at(1.6 + e, b - 0.45), f.at(L * 0.78 - e, b - 0.4), f.at(L * 0.84 - e, b), f.at(L * 0.78 - e, b + 0.4), f.at(1.6 + e, b + 0.45)];
-        pr(hull(0, 0.35), 0.06, 0.4, shade(c, 0.92));
-        pr(hull(0, 0), 0.4, 0.85, c);
-      }
-      return;
-    }
     if (light) {
       const gb = fw * (tailDragger(m) ? 1.6 : 1.5);
       for (const sg of [-near, near]) {
@@ -901,27 +884,6 @@ export function drawPlane(s: Iso, nx: number, ny: number, ang: number, m: PlaneM
     }
   };
 
-  /* ---- The gift express: snow on the roof, a ribbon and a golden bow ---- */
-  const drawGift = () => {
-    if (m.holiday !== "winter" || !painted || !want("body")) return;
-    const gold: RGB = [245, 200, 66];
-    const at = L * 0.55;
-    const z = z0 + fh;
-    if (k >= 4) for (let a = nose + 0.1; a < t0 + 0.4; a += 1) if (Math.abs(a + 0.4 - at) > 0.7) pr(f.rect(a, a + 0.88, -fw * 0.42, fw * 0.42), z - 0.04, z + 0.1, [250, 252, 255]);
-    // Ribbon around the body.
-    band(at - 0.22, at + 0.22, z0 + 0.1, z - 0.05, gold);
-    pr(f.rect(at - 0.22, at + 0.22, -fw * 0.75, fw * 0.75), z - 0.12, z + 0.08, gold);
-    // Bow: two loops and a knot.
-    for (const sg of [-near, near])
-      for (let i = 0; i < 7; i++) {
-        const q = (i / 6) * Math.PI;
-        const b = sg * (0.25 + Math.sin(q * 0.5) * 0.95);
-        const zb = z + 0.1 + Math.sin(q) * 0.75;
-        pr(f.rect(at - 0.35, at + 0.35, b - 0.18, b + 0.18), zb, zb + 0.3, i % 2 ? gold : shade(gold, 0.92));
-      }
-    pr(f.rect(at - 0.3, at + 0.3, -0.3, 0.3), z + 0.08, z + 0.7, shade(gold, 0.9));
-  };
-
   /* ---- Military paint: camouflage, roundels ---- */
   const drawMilitary = () => {
     if (!painted || !lv.mil || bodyEnd <= 0 || !want("body")) return;
@@ -992,7 +954,6 @@ export function drawPlane(s: Iso, nx: number, ny: number, ang: number, m: PlaneM
   if (topEngine) drawEngine(topEngine);
   nozzles.sort((p, q) => depth(f.at(0, p.b)) - depth(f.at(0, q.b))).forEach(drawEngine);
   drawExtras();
-  drawGift();
   drawFin();
   if (m.tail === "t") {
     drawStab(-near);

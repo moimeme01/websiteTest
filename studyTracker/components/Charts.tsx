@@ -54,43 +54,14 @@ function useMove(delay = 0) {
   return { animationBegin: drawn.current ? delay : 0, animationDuration: 1100, animationEasing: "ease-in-out" as const };
 }
 
-const cut = (name: string, max: number) => (name.length > max ? `${name.slice(0, max - 1).trimEnd()}…` : name);
-
-/**
- * Short names for a graph. Courses that would read the same keep the part that
- * tells them apart: their end ("Mathema…sis II"), or else the word where they
- * start to differ ("…macroeconom…" and "…microeconom…").
- */
-function shortNames(names: string[], max: number) {
-  const all = [...new Set(names)];
-  const out = new Map(all.map((n) => [n, cut(n, max)]));
-  for (const label of new Set(out.values())) {
-    const group = all.filter((n) => cut(n, max) === label);
-    if (group.length < 2) continue;
-    let same = 0;
-    while (group.every((n) => n[same] !== undefined && n[same] === group[0][same])) same++;
-    const word = group[0].lastIndexOf(" ", same - 1) + 1;
-    const from = (at: number) => (n: string) => cut(`…${n.slice(at)}`, max);
-    const ways = [(n: string) => (n.length > max ? `${n.slice(0, max - 7).trimEnd()}…${n.slice(-6).trimStart()}` : n), from(word), from(Math.max(0, same - 2))];
-    const way = ways.find((w) => new Set(group.map(w)).size === group.length) ?? ways[2];
-    for (const n of group) out.set(n, way(n));
-  }
-  return out;
-}
-
-export function CourseHoursChart({ data, height = 170 }: { data: { name: string; hours: number; color?: string }[]; height?: number }) {
+export function CourseHoursChart({ data, height = 150 }: { data: { name: string; hours: number; color?: string }[]; height?: number }) {
   const move = useMove(800);
   if (!data.length) return <div className="empty">No courses yet</div>;
-  // Names that do not fit under their own bar are slanted, and shortened when very long.
-  const longest = Math.max(...data.map((d) => d.name.length));
-  const slant = longest * 6.4 > 215 / data.length;
-  const short = shortNames(data.map((d) => d.name), 14);
-  const room = slant ? Math.min(longest, 14) * 4.2 + 24 : 30;
   return (
-    <Drawn height={height + room - 30}>
-      <BarChart data={data} margin={{ top: 10, right: 8, left: slant ? -12 : -18, bottom: 0 }}>
+    <Drawn height={height}>
+      <BarChart data={data} margin={{ top: 10, right: 8, left: -18, bottom: 0 }}>
         <CartesianGrid stroke={SOFT} vertical={false} />
-        <XAxis dataKey="name" tick={axis} interval={0} height={room} tickFormatter={(v: string) => short.get(v) ?? v} {...(slant ? { angle: -45, textAnchor: "end", dx: -3, dy: 2 } : {})} />
+        <XAxis dataKey="name" tick={axis} interval={0} tickFormatter={(v: string) => (v.length > 8 ? v.slice(0, 7) + "…" : v)} />
         <YAxis tick={axis} allowDecimals={false} />
         <Tooltip formatter={(v) => [`${v} h`, "Hours"]} cursor={{ fill: SOFT }} />
         <Bar {...move} dataKey="hours" radius={[3, 3, 0, 0]}>
@@ -150,39 +121,14 @@ export function MonthBars({ data }: { data: { month: string; hours: number }[] }
   );
 }
 
-type NameTick = { x: number | string; y: number | string; cy?: number | string; textAnchor?: string; payload: { value: string | number } };
-
-/** The name at a corner of a radar, on two lines when it is long. */
-function NameAtCorner({ x, y, cy, textAnchor, name }: NameTick & { name: string }) {
-  let lines = [name];
-  if (name.length > 11) {
-    // Break at the space closest to the middle; a first word that is too long is shortened.
-    const spaces = [...name.matchAll(/ /g)].map((m) => m.index);
-    const near = spaces.filter((i) => i <= 12);
-    const at = near.length ? near.reduce((a, b) => (Math.abs(b - name.length / 2) < Math.abs(a - name.length / 2) ? b : a)) : (spaces[0] ?? name.length);
-    lines = [cut(name.slice(0, at), 11), cut(name.slice(at).trim(), 11)].filter(Boolean);
-  }
-  const up = Number(y) < Number(cy ?? 0) - 40 ? 1 : Number(y) > Number(cy ?? 0) + 40 ? 0 : 0.5;
-  return (
-    <text x={Number(x)} y={Number(y)} textAnchor={textAnchor as "start"} {...axis}>
-      {lines.map((l, i) => (
-        <tspan key={i} x={Number(x)} dy={i ? 12 : 4 - (lines.length - 1) * 12 * up}>
-          {l}
-        </tspan>
-      ))}
-    </text>
-  );
-}
-
 export function SimpleRadar({ data, dataKey, nameKey, unit }: { data: Record<string, number | string>[]; dataKey: string; nameKey: string; unit: string }) {
   const move = useMove();
-  const short = shortNames(data.map((d) => String(d[nameKey])), 40);
   if (data.length < 3) return <div className="empty">Needs data for at least 3 {nameKey === "day" ? "days" : "items"}</div>;
   return (
     <Drawn height={240}>
-      <RadarChart data={data} outerRadius={nameKey === "day" ? "70%" : "62%"}>
+      <RadarChart data={data} outerRadius="70%">
         <PolarGrid stroke="#d9d9d4" />
-        <PolarAngleAxis dataKey={nameKey} tick={(p: NameTick) => <NameAtCorner {...p} name={short.get(String(p.payload.value)) ?? ""} />} />
+        <PolarAngleAxis dataKey={nameKey} tick={axis} />
         <Radar {...move} dataKey={dataKey} stroke={INK} fill={SOFT} fillOpacity={0.9} strokeWidth={2} />
         <Tooltip formatter={(v) => `${v} ${unit}`} />
       </RadarChart>
