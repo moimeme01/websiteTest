@@ -4,7 +4,7 @@
  * Privacy: a user's airport is only ever read for someone else through
  * `friendOrThrow`, and never includes the notes of their sessions.
  */
-import { db, nowIso } from "./db";
+import { db, getAppSettings, nowIso, visibleUser } from "./db";
 import { HttpError, userById, userByName, type User } from "./auth";
 import { currentSession, durationMs, getSettings, jobOf, planeClasses } from "./data";
 import { getYear, type AirportWeek, type AirportYear } from "./airport";
@@ -123,6 +123,9 @@ export function worldAirport(u: User, viewer: number): WorldAirport {
 
 /* ---------- Friends ---------- */
 
+/** Can this person be seen at all? Not when switched off, and not when they are a hidden example friend. */
+const visible = (u: User | null): u is User => !!u && !u.disabled && !(u.is_demo && getAppSettings().hideExamples);
+
 const PAIR = "((from_id = ? AND to_id = ?) OR (from_id = ? AND to_id = ?))";
 
 export function areFriends(a: number, b: number) {
@@ -137,19 +140,19 @@ export function friendsOf(uid: number): User[] {
       .all(uid, uid, uid) as { id: number }[]
   )
     .map((r) => userById(r.id))
-    .filter((u) => u && !u.disabled);
+    .filter(visible);
 }
 
 export function requestsOf(uid: number): { incoming: Person[]; outgoing: Person[] } {
   const q = (a: string, b: string) =>
-    (db().prepare(`SELECT u.username, u.name, u.is_demo FROM friendships f JOIN users u ON u.id = f.${a} WHERE f.${b} = ? AND f.accepted = 0 AND u.disabled = 0 ORDER BY f.created_at DESC`).all(uid) as { username: string; name: string; is_demo: number }[]).map((r) => ({ username: r.username, name: r.name, demo: !!r.is_demo }));
+    (db().prepare(`SELECT u.username, u.name, u.is_demo FROM friendships f JOIN users u ON u.id = f.${a} WHERE f.${b} = ? AND f.accepted = 0 AND u.disabled = 0 AND ${visibleUser()} ORDER BY f.created_at DESC`).all(uid) as { username: string; name: string; is_demo: number }[]).map((r) => ({ username: r.username, name: r.name, demo: !!r.is_demo }));
   return { incoming: q("from_id", "to_id"), outgoing: q("to_id", "from_id") };
 }
 
 /** Ask someone by username. If they already asked you, this accepts. */
 export function askFriend(me: User, username: string): "asked" | "accepted" {
   const other = userByName(username.trim().replace(/^@/, ""));
-  if (!other || other.disabled) throw new HttpError("No account with this username.", 404);
+  if (!visible(other)) throw new HttpError("No account with this username.", 404);
   if (other.id === me.id) throw new HttpError("That is you!");
   const row = db().prepare(`SELECT from_id, accepted FROM friendships WHERE ${PAIR}`).get(me.id, other.id, other.id, me.id) as { from_id: number; accepted: number } | undefined;
   if (row?.accepted) throw new HttpError("You are already friends.");
@@ -176,7 +179,7 @@ export function dropFriend(me: User, username: string) {
 
 export function friendOrThrow(uid: number, username: string): User {
   const u = userByName(username);
-  if (!u || u.disabled || !areFriends(uid, u.id)) throw new HttpError("You are not friends with this person.", 404);
+  if (!visible(u) || !areFriends(uid, u.id)) throw new HttpError("You are not friends with this person.", 404);
   return u;
 }
 
@@ -184,7 +187,7 @@ export function friendOrThrow(uid: number, username: string): User {
 
 /** How long a plane stays after its page was closed. */
 const VISIT_MS = 25_000;
-const KEEP_MESSAGES_MS = 30 * 86_400_000;
+export const KEEP_MESSAGES_MS = 30 * 86_400_000;
 
 export type ChatMessage = { id: number; mine: boolean; text: string; at: number };
 
@@ -192,7 +195,7 @@ export type ChatMessage = { id: number; mine: boolean; text: string; at: number 
 const FLIGHT_MS = 45_000;
 
 function guestsOf(uid: number, arrived: boolean): User[] {
-  return (db().prepare("SELECT visitor_id id FROM visits WHERE host_id = ? AND until > ? AND arrived = ? ORDER BY since").all(uid, Date.now(), arrived ? 1 : 0) as { id: number }[]).map((r) => userById(r.id)).filter((u) => u && !u.disabled && areFriends(uid, u.id));
+  return (db().prepare("SELECT visitor_id id FROM visits WHERE host_id = ? AND until > ? AND arrived = ? ORDER BY since").all(uid, Date.now(), arrived ? 1 : 0) as { id: number }[]).map((r) => userById(r.id)).filter((u) => visible(u) && areFriends(uid, u.id));
 }
 export const visitorsOf = (uid: number) => guestsOf(uid, true);
 
@@ -311,6 +314,6 @@ export function studyStarts(uid: number): StudyStart[] {
 export function pulse(uid: number): { /** Friends with an account, example ones included. */ friends: number; /** My plane is at the friends' zone. */ inZone: boolean; requests: number; visitors: Visitor[]; incoming: Person[]; studying: StudyStart[] } {
   const n = (db().prepare("SELECT COUNT(*) n FROM friendships f JOIN users u ON u.id = f.from_id WHERE f.to_id = ? AND f.accepted = 0 AND u.disabled = 0").get(uid) as { n: number }).n;
   const incoming = guestsOf(uid, false).map((u) => ({ username: u.username, name: u.name, demo: !!u.is_demo }));
-  const friends = (db().prepare("SELECT COUNT(*) n FROM friendships f JOIN users u ON u.id = CASE WHEN f.from_id = @uid THEN f.to_id ELSE f.from_id END WHERE f.accepted = 1 AND (f.from_id = @uid OR f.to_id = @uid) AND u.disabled = 0").get({ uid }) as { n: number }).n;
+  const friends = (db().prepare(`SELECT COUNT(*) n FROM friendships f JOIN users u ON u.id = CASE WHEN f.from_id = @uid THEN f.to_id ELSE f.from_id END WHERE f.accepted = 1 AND (f.from_id = @uid OR f.to_id = @uid) AND u.disabled = 0 AND ${visibleUser()}`).get({ uid }) as { n: number }).n;
   return { friends, inZone: inZone(uid), requests: n, incoming, studying: studyStarts(uid), visitors: visitorsOf(uid).map((u) => ({ username: u.username, name: u.name, demo: !!u.is_demo, plane: travelPlane(u.id), status: statusOf(u) })) };
 }

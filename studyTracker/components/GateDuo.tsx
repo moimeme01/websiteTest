@@ -2,6 +2,7 @@
 import { useEffect, useRef, useState } from "react";
 import { arriving, arrivingSeconds, renderGates, type Anchor, type GateScene } from "@/lib/gate";
 import { textScaleFor } from "@/lib/iso";
+import { HOST, VISITOR, cssAt } from "@/lib/people-colors";
 import StatusTag from "./StatusTag";
 import { RISE_S, riseEase, roofPanel } from "@/lib/roof-panel";
 import type { GatePlane, Status } from "@/lib/social";
@@ -137,7 +138,7 @@ export default function GateDuo({ host, visitor, arrive }: { host: Side; visitor
                 </div>
               )}
               <div className={`plate${s.status?.kind === "studying" ? " busy" : ""}`}>
-                <b>{s.mine ? "You" : s.name}</b>
+                <b style={{ background: cssAt(i ? VISITOR : HOST) }}>{s.mine ? "You" : s.name}</b>
                 {(s.status?.kind === "studying" || s.status?.kind === "break") && <StatusTag status={s.status} timerOnly />}
               </div>
             </div>

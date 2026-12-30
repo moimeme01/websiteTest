@@ -1,24 +1,24 @@
 /** What the friends map and the zone's own page share to draw the friends' zone. */
 import { liveryFor } from "@/config/airlines";
 import type { ZoneMember } from "./friends-zone";
-import { getModel, hash, type RGB } from "./iso";
+import { colorAt } from "./people-colors";
+import { getModel, hash, shade, type RGB } from "./iso";
 import type { PlaneModel } from "@/config/plane-models";
 import { zoneDeparture, zoneGround, zonePlan, zoneThings, type ZoneGuest, type ZoneKind, type ZonePlan } from "./zone";
 import type { FlightPose, ZoneEnd, ZoneStart } from "./flight";
-import { zoneArrival } from "./zone";
+import { planeSprite, zoneArrival } from "./zone";
 
 /** Pixels per zone unit of the pictures: up close, and on the map. */
 export const ZONE_K = 8;
 export const ZONE_MAP_K = 4.5;
 
-const SHIRTS: RGB[] = [[196, 72, 60], [74, 122, 190], [220, 166, 60], [96, 170, 112], [150, 96, 176], [70, 160, 164], [226, 120, 150], [120, 130, 150]];
 const HAIR: RGB[] = [[70, 46, 34], [44, 34, 34], [186, 120, 60], [222, 184, 104], [120, 70, 44]];
 
 /** Someone at their gate. `served`, `walk`: how far the crew and the person are (0–1). */
-export function guestOf(p: Pick<ZoneMember, "username" | "plane">, gate: number, served = 1, here = true, walk = 1): ZoneGuest {
+export function guestOf(p: Pick<ZoneMember, "username" | "plane">, gate: number, served = 1, here = true, walk = 1, down = true): ZoneGuest {
   const model = getModel(p.plane.model, 1);
   const h = hash(p.username);
-  return { gate, model, livery: liveryFor(p.plane.seed, model, p.plane.paint), served, here, shirt: SHIRTS[h % SHIRTS.length], hair: HAIR[(h >> 4) % HAIR.length], walk };
+  return { gate, model, livery: liveryFor(p.plane.seed, model, p.plane.paint), served, here, color: colorAt(gate), down, shirt: shade(colorAt(gate), 0.84), hair: HAIR[(h >> 4) % HAIR.length], walk };
 }
 
 /** The whole zone in one still picture. */
@@ -31,6 +31,24 @@ export function zonePicture(gates: number, kind: ZoneKind, k: number, guests: Zo
     c.drawImage(s.canvas, Math.round(ox + (o.x - o.y) * k - s.cx), Math.round(oy + ((o.x + o.y) / 2) * k - s.cy));
   }
   return { canvas, ox, oy, z };
+}
+
+const STEP = Math.PI / 90;
+/** Planes that move, drawn once per direction. `k`: pixels per plane unit. */
+export function movingPlanes(k: number, night: boolean) {
+  const cache = new Map<string, ReturnType<typeof planeSprite>>();
+  return (p: Pick<ZoneMember, "username" | "plane">, heading: number) => {
+    const m = getModel(p.plane.model, 1);
+    const step = ((Math.round(heading / STEP) % 180) + 180) % 180;
+    const key = `${p.username}|${m.id}|${step}`;
+    let hit = cache.get(key);
+    if (!hit) {
+      if (cache.size > 700) cache.clear();
+      hit = planeSprite(m, liveryFor(p.plane.seed, m, p.plane.paint), step * STEP, k, night);
+      cache.set(key, hit);
+    }
+    return { ...hit, m };
+  };
 }
 
 type P2 = [number, number];

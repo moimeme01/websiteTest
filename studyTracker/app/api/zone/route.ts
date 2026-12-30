@@ -1,4 +1,5 @@
-import { joinZone, leaveZone, zoneState } from "@/lib/friends-zone";
+import { askToLand, joinZone, leaveZone, zoneState } from "@/lib/friends-zone";
+import { sayAtZone, zoneChat } from "@/lib/zone-chat";
 import { ok, withUser } from "@/lib/api";
 
 export const dynamic = "force-dynamic";
@@ -12,13 +13,21 @@ export async function GET(req: Request) {
  *  - `depart: true`: my plane takes off to the zone, and its gate is kept.
  *  - `parked: true`: my plane lands there.
  *  - `stay: true`: it is still there. The page says so every few seconds.
+ *  - `land: true`: it is near and wants to land. `clear` in the answer: it may.
+ *    Otherwise it waits in the sky and asks again.
  *  - `leave: true`: my plane goes home.
+ *  - `text`: say something on the tower radio. Every answer has the `chat`.
  */
 export async function POST(req: Request) {
   return withUser(req, async (user) => {
     const b = await req.json();
+    if (b.land) {
+      const clear = askToLand(user);
+      return ok({ ...zoneState(user.id), clear });
+    }
     if (b.leave) leaveZone(user.id);
     else if (b.depart || b.parked || b.stay) joinZone(user, !b.depart, !!b.stay);
-    return ok(zoneState(user.id));
+    if (b.text !== undefined) sayAtZone(user, b.text);
+    return ok({ ...zoneState(user.id), chat: zoneChat(user) });
   });
 }

@@ -3,17 +3,17 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { ZoneMember, ZoneState } from "@/lib/friends-zone";
 import type { Status } from "@/lib/social";
 import { getModel } from "@/lib/iso";
-import { planeSprite, zoneGround, zoneThings, type ZoneGuest, type ZoneThing } from "@/lib/zone";
-import { ZONE_K, beamOf, landingLight, nightLights } from "@/lib/zone-scene";
-import { ZoneTraffic, type Mover } from "@/lib/zone-traffic";
-import { liveryFor } from "@/config/airlines";
+import { ZONE_HOLD, zoneGround, zoneThings, type ZoneGuest, type ZoneThing } from "@/lib/zone";
+import { ZONE_K, beamOf, landingLight, movingPlanes, nightLights } from "@/lib/zone-scene";
+import { ZoneTraffic } from "@/lib/zone-traffic";
+import { HOLD_LIFT, HOLD_STEP } from "@/lib/flight";
+import { cssAt } from "@/lib/people-colors";
 import { LiveTimer } from "./StatusTag";
 
 /** Seconds of the camera from your gate to the whole zone after landing. */
 const ZOOM_S = 2.6;
 /** Pixels per zone unit at the end of the flight, see WorldMap. */
 const CLOSE = 7.3;
-const STEP = Math.PI / 90;
 const ease = (t: number) => (t <= 0 ? 0 : t >= 1 ? 1 : t * t * (3 - 2 * t));
 
 const hashN = (n: number) => {
@@ -22,17 +22,29 @@ const hashN = (n: number) => {
 };
 
 /** What is written over a plane. */
-function Plate({ m, status }: { m: ZoneMember; status: Status }) {
+function Plate({ m, status, says }: { m: ZoneMember; status: Status; says?: { id: number; text: string } }) {
+  if (m.air === "waiting")
+    return (
+      <span className="plate">
+        <b style={{ background: cssAt(m.gate) }}>{m.name.split(" ")[0]}</b>
+        <span className="st">{m.line === 1 ? "Lands next" : `Waits to land · ${m.line}`}</span>
+      </span>
+    );
   const active = status.kind === "studying" || status.kind === "break";
   return (
     <>
+      {says && (
+        <span key={says.id} className="bubble" style={{ borderColor: cssAt(m.gate) }}>
+          {says.text}
+        </span>
+      )}
       {active && status.course && (
         <span className="zone-course" style={{ borderLeftColor: status.color ?? "#c4c4bd" }}>
           {status.course}
         </span>
       )}
       <span className="plate">
-        <b>{m.me ? "You" : m.name.split(" ")[0]}</b>
+        <b style={{ background: cssAt(m.gate) }}>{m.me ? "You" : m.name.split(" ")[0]}</b>
         <span className={`st ${status.kind}`}>{active ? <>{status.kind === "break" && "Break · "}<LiveTimer status={status} /></> : m.me ? "Ready" : "Not studying"}</span>
       </span>
     </>
@@ -43,7 +55,7 @@ function Plate({ m, status }: { m: ZoneMember; status: Status }) {
  * The friends' zone, live: planes land, leave, and stand at their gates, with
  * the name, course and timer of their owner. `landed`: you arrive just now.
  */
-export default function ZoneCanvas({ state, night, landed, myStatus }: { state: ZoneState; night: boolean; landed: boolean; myStatus: Status | null }) {
+export default function ZoneCanvas({ state, night, landed, myStatus, says }: { /** What each person said last, by username. */ says: Map<string, { id: number; text: string }>; state: ZoneState; night: boolean; landed: boolean; myStatus: Status | null }) {
   const box = useRef<HTMLDivElement>(null);
   const ref = useRef<HTMLCanvasElement>(null);
   const plates = useRef(new Map<string, HTMLDivElement>());
@@ -61,7 +73,7 @@ export default function ZoneCanvas({ state, night, landed, myStatus }: { state: 
     return () => ro.disconnect();
   }, []);
 
-  const json = useMemo(() => JSON.stringify([state.gates, state.members.map(({ username, me, gate, arrived, plane }) => ({ username, me, gate, arrived, plane }))]), [state]);
+  const json = useMemo(() => JSON.stringify([state.gates, state.members.map(({ username, me, gate, arrived, air, line, plane }) => ({ username, me, gate, arrived, air, line, plane }))]), [state]);
   useEffect(() => {
     const [gates, members] = JSON.parse(json);
     traffic.current ??= new ZoneTraffic(gates);
@@ -86,24 +98,16 @@ export default function ZoneCanvas({ state, night, landed, myStatus }: { state: 
     let ground: ReturnType<typeof zoneGround>;
     let guests: ZoneGuest[] = [];
     let things: (t: number) => ZoneThing[];
-    const planes = new Map<string, ReturnType<typeof planeSprite>>();
-    const flying = (mv: Mover) => {
-      const m = getModel(mv.p.plane.model, 1);
-      const step = ((Math.round(mv.pose.heading / STEP) % 180) + 180) % 180;
-      const key = `${mv.p.username}|${m.id}|${step}`;
-      let hit = planes.get(key);
-      if (!hit) {
-        if (planes.size > 400) planes.clear();
-        hit = planeSprite(m, liveryFor(mv.p.plane.seed, m, mv.p.plane.paint), step * STEP, ZONE_K, night);
-        planes.set(key, hit);
-      }
-      return { ...hit, m };
-    };
+    const flying = movingPlanes(ZONE_K, night);
+    /** 0–1: the camera shows the queue in the sky too. */
+    let wide = 0;
+    let rows = 0;
+    let before = 0;
 
     const draw = (now: number) => {
       const tr = traffic.current;
       if (!tr) return;
-      const { guests: list, mover } = tr.tick(now);
+      const { guests: list, movers } = tr.tick(now);
       guests = list;
       const z = tr.plan;
       if (gates !== z.gates) {
@@ -116,6 +120,14 @@ export default function ZoneCanvas({ state, night, landed, myStatus }: { state: 
       const whole = Math.min(size.w / (2.83 * z.ring + 26), (size.h - top - low) / (1.42 * z.ring + 22));
       const close = Math.min(size.w / (2.3 * (z.nose + 20)), (size.h - top - low) / (1.42 * (z.nose + 20)));
       const S1 = size.w < 700 ? Math.max(whole, close) : whole;
+      // Planes wait in the sky: step back to see them. Until the last one is down, or it would jump at each landing.
+      const dt = Math.min(0.2, now - before);
+      const high = tr.inSky;
+      const busy = high > 0 || (wide > 0.5 && movers.some((mv) => mv.rolls && mv.pose.lift > 3));
+      const go = !before || reduce ? 1 : 1 - Math.exp(-dt * 1.3);
+      wide += ((busy ? 1 : 0) - wide) * go;
+      rows += (Math.max(high, 1) - rows) * go;
+      before = now;
       const e = landed && !reduce ? ease((now - t0.current - 0.2) / ZOOM_S) : 1;
       let [u0, v0, S] = [0, -3 + (low - top) / 2 / S1, S1];
       const mine = tr.gateOf(state.members.find((m) => m.me)?.username ?? "");
@@ -126,6 +138,15 @@ export default function ZoneCanvas({ state, night, landed, myStatus }: { state: 
         S = CLOSE * Math.pow(S1 / CLOSE, e);
         u0 = (x - y) * (1 - e) + u0 * e;
         v0 = ((x + y) / 2) * (1 - e) + v0 * e;
+      }
+      if (wide > 0.001) {
+        const up = ZONE_HOLD.y / 2 - ZONE_HOLD.r * 0.72 - HOLD_LIFT - (rows - 1) * HOLD_STEP - 16;
+        const down = 0.71 * z.ring + 8;
+        const Sw = Math.min(S1, size.w / (size.w < 700 ? 150 : 210), (size.h - top - low) / (down - up));
+        const vw = (up + down) / 2 + (low - top) / 2 / Sw;
+        const f = wide * e;
+        S *= Math.pow(Sw / S, f);
+        v0 += (vw - v0) * f;
       }
       const X = (u: number) => (u - u0) * S * dpr + W / 2;
       const Y = (v: number) => (v - v0) * S * dpr + H / 2;
@@ -152,40 +173,39 @@ export default function ZoneCanvas({ state, night, landed, myStatus }: { state: 
         }
 
       put(ground.canvas, 0, 0, ground.ox, ground.oy);
-      let done = !mover;
-      const p = mover?.pose;
-      const sp = mover && flying(mover);
-      const on = (a: number, b: number, h: number): [number, number] => {
-        const [co, si] = [Math.cos(p!.heading), Math.sin(p!.heading)];
-        const [x, y] = [p!.x + co * a - si * b, p!.y + si * a + co * b];
-        return [X(x - y), Y((x + y) / 2 - h - p!.lift)];
-      };
-      const body = () => {
-        put(sp!.body.canvas, p!.x - p!.y, (p!.x + p!.y) / 2 - p!.lift, sp!.body.cx, sp!.body.cy);
-        if (night) nightLights(c, sp!.m, on, S * dpr, t);
-      };
-      if (p && sp) {
-        if (night) landingLight(c, sp.m, on, beamOf(p, mover!.flight.duration - mover!.t));
+      /* Planes that move: low ones between the buildings by depth, high ones over everything, the highest last. */
+      const moving = movers.map((mv) => {
+        const p = mv.pose;
+        const sp = flying(mv.p, p.heading);
+        const [co, si] = [Math.cos(p.heading), Math.sin(p.heading)];
+        const on = (a: number, b: number, h: number): [number, number] => {
+          const [x, y] = [p.x + co * a - si * b, p.y + si * a + co * b];
+          return [X(x - y), Y((x + y) / 2 - h - p.lift)];
+        };
+        const body = () => {
+          put(sp.body.canvas, p.x - p.y, (p.x + p.y) / 2 - p.lift, sp.body.cx, sp.body.cy);
+          if (night) nightLights(c, sp.m, on, S * dpr, t);
+        };
+        if (night) landingLight(c, sp.m, on, mv.rolls ? beamOf(p, mv.left) : 0);
         c.globalAlpha = 1 / (1 + p.lift * 0.08);
         put(sp.shade.canvas, p.x - p.y, (p.x + p.y) / 2 + p.lift * 0.35, sp.shade.cx, sp.shade.cy);
         c.globalAlpha = 1;
-      }
+        return { p, body };
+      });
+      const lows = moving.filter((o) => o.p.lift < 9).sort((a, b) => a.p.x + a.p.y - b.p.x - b.p.y);
       for (const o of things(t)) {
-        // High in the air: over everything.
-        if (!done && p!.lift < 9 && o.depth > p!.x + p!.y) {
-          body();
-          done = true;
-        }
+        while (lows.length && o.depth > lows[0].p.x + lows[0].p.y) lows.shift()!.body();
         const s = o.sprite(t);
         put(s.canvas, o.x - o.y, (o.x + o.y) / 2, s.cx, s.cy);
       }
-      if (!done) body();
+      lows.forEach((o) => o.body());
+      moving.filter((o) => o.p.lift >= 9).sort((a, b) => a.p.lift - b.p.lift).forEach((o) => o.body());
 
       /* Plates follow their plane. */
       for (const [name, el] of plates.current) {
         const m = tall.current.get(name);
         const g = tr.gateOf(name);
-        const rolls = mover?.p.username === name ? p! : null;
+        const rolls = movers.find((mv) => mv.p.username === name)?.pose ?? null;
         if (!m || (g === null && !rolls)) {
           el.style.opacity = "0";
           continue;
@@ -231,7 +251,7 @@ export default function ZoneCanvas({ state, night, landed, myStatus }: { state: 
             else plates.current.delete(m.username);
           }}
         >
-          <Plate m={m} status={m.me ? (myStatus ?? { ...m.status, kind: "online" }) : m.status} />
+          <Plate m={m} says={says.get(m.username)} status={m.me ? (myStatus ?? { ...m.status, kind: "online" }) : m.status} />
         </div>
       ))}
     </div>

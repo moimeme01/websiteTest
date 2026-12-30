@@ -55,6 +55,48 @@ const one = (name: string) => [{ name }];
 
 export const VERSIONS: Version[] = [
   {
+    version: "4.1",
+    previous: "4.0",
+    title: "Talk at the friends' zone",
+    features: [
+      {
+        title: "The tower radio",
+        tab: "Tower radio",
+        text: "Everybody at the friends' zone hears you on the tower radio, and your words appear over your plane. Each person has one colour: on the radio, over their plane, and by the campfire. You only hear what is said while you are there.",
+        examples: [{ name: "radio", label: "Day" }, { name: "evening", label: "Evening" }],
+        missing: "At the friends' zone you could not talk to each other.",
+        href: { label: "Open the friends map", to: "/world" },
+      },
+      {
+        title: "The same radio when you visit a friend",
+        tab: "Friends chat",
+        text: "The chat between two gates is a tower radio too, with the colour of each plane.",
+        examples: one("chat"),
+      },
+      {
+        title: "The airport grows with you",
+        tab: "Airport grows",
+        text: "One plane, one building. Each other person adds a pavilion, and in the evening a flame of their own colour. It grows when their plane touches the runway, and goes when they take off.",
+        examples: [{ name: "grow", label: "Terminal" }, { name: "flames", label: "Campfire" }],
+        missing: "The terminal and the campfire had the same size for one person or for twelve.",
+      },
+      {
+        title: "A queue in the sky",
+        tab: "Landing queue",
+        text: "When several people fly to the zone at the same moment, one plane lands at a time. The others circle over the zone, and you see who lands next.",
+        examples: one("queue"),
+        missing: "Planes that came together were not shown while they waited.",
+      },
+      {
+        title: "A real flight home",
+        tab: "Flight home",
+        text: "On the way back from the zone the plane slid sideways and even backwards. Now it climbs, turns, and lines up with your runway.",
+        examples: one("home"),
+      },
+    ],
+    also: ["Admins can hide the AI friends for everybody, and show them again. Nothing is erased."],
+  },
+  {
     version: "4.0",
     previous: "3.10",
     title: "Study together",

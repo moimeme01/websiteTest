@@ -74,19 +74,29 @@
 .bubble.typing i:nth-child(3) { animation-delay: .4s; }
 @keyframes dots { 50% { opacity: .2; } }
 @keyframes pop { from { transform: scale(.7); opacity: 0; } }
-@media (prefers-reduced-motion: reduce) { .bubble, .bubble.typing i, .auth-plane { animation: none !important; } }
+@media (prefers-reduced-motion: reduce) { .bubble, .bubble.typing i, .radio-screen > i, .auth-plane { animation: none !important; } }
 @media (max-width: 700px) { .bubbles { max-width: 150px; } .bubble { font-size: 11px; padding: 4px 7px; } }
 
-.chat { display: flex; flex-direction: column; gap: 12px; }
-.chat-list { height: 270px; overflow-y: auto; display: flex; flex-direction: column; gap: 8px; }
-.msg { align-self: flex-start; max-width: 85%; display: flex; flex-direction: column; gap: 2px; }
-.msg > span { background: #eeeeea; border-radius: 6px; padding: 7px 11px; line-height: 1.4; overflow-wrap: anywhere; }
-.msg.mine { align-self: flex-end; align-items: flex-end; }
-.msg.mine > span { background: var(--ink); color: #fff; }
-.chat-note { background: #fbe3df; color: #7d2118; border-radius: 6px; padding: 7px 10px; font-size: 13px; }
+/* The chat: a radio with an aerial */
+.radio { position: relative; margin-top: 40px; display: flex; flex-direction: column; gap: 10px; padding: 14px; background: #23262e; border: 3px solid #0f1116; border-radius: 14px; color: #f4f1e8; font: 600 13px var(--mono); box-shadow: 5px 5px 0 rgba(0, 0, 0, .3); }
+.radio::before { content: ""; position: absolute; right: 28px; bottom: 100%; width: 12px; height: 38px; background: #0f1116; border-radius: 5px 5px 0 0; }
+.radio h2 { margin: 0; flex: 1; font: 700 14px var(--mono); text-transform: uppercase; color: #fff; }
+.radio-channel { color: #7be08e; font-weight: 700; }
+.radio-channel::before { content: ""; display: inline-block; width: 9px; height: 9px; margin-right: 7px; border-radius: 50%; background: currentColor; }
+.radio-fold { width: 28px; height: 28px; margin-left: 10px; border: 2px solid #4a4f5c; border-radius: 6px; background: none; color: #fff; font: inherit; line-height: 1; cursor: pointer; }
+.radio-fold:hover { background: #3a3f4b; }
+.radio-screen { height: 230px; overflow-y: auto; display: flex; flex-direction: column; gap: 9px; padding: 12px; background: #0f1116; border-radius: 6px; line-height: 1.45; overflow-wrap: anywhere; }
+.radio-screen b { padding: 1px 7px; margin-right: 7px; border-radius: 3px; color: #1c1c1e; text-transform: uppercase; }
+.radio-screen p { margin: 0; color: #b9bdc6; }
+.radio-screen > i { flex: none; width: 8px; height: 14px; background: #7be08e; animation: dots 1.2s steps(2) infinite; }
+.radio-talking { color: #b9bdc6; }
+.radio-note { margin: 0; color: #b9bdc6; font-size: 12px; font-weight: 500; line-height: 1.4; }
+.radio .in { min-width: 0; border-color: #0f1116; font-size: 14px; color: var(--ink); }
+.radio .btn { background: #c8372d; border-color: #0f1116; color: #fff; }
+.radio-new { display: inline-block; min-width: 20px; margin-left: 8px; padding: 1px 6px; border-radius: 10px; background: #c8372d; color: #fff; font: 700 12px var(--mono); text-align: center; }
 
 .guests { width: 100%; max-width: 720px; display: flex; flex-direction: column; gap: 10px; }
-.guests .chat-list { height: 170px; }
+.guests .radio-screen { height: 170px; }
 
 /* Admin */
 .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 14px; }
@@ -429,6 +439,11 @@
 .zone-who li > span { min-width: 0; display: flex; flex-direction: column; }
 .zone-who b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .zone-who .btn { flex: none; }
+.zone-plate .bubble { max-width: 230px; color: var(--ink); border-width: 3px; white-space: normal; }
+.zone-radio { position: absolute; right: 24px; bottom: 96px; width: 360px; }
+.zone-radio:has(> .btn) { width: auto; }
+.zone-radio .radio { margin: 0; }
+.zone-radio .radio-screen { height: 190px; }
 .zone-picture { display: block; width: 100%; height: 190px; background: #5cb2c4; }
 .zone-picture.night { background: rgb(24, 52, 82); }
 .zone-list { list-style: none; margin: 0; padding: 0; max-height: 220px; overflow-y: auto; }
@@ -453,6 +468,8 @@
   .zone-clock { font-size: 28px; }
   .zone-actions { grid-column: 1 / -1; justify-self: stretch; }
   .zone-who { padding: 10px 12px 14px; }
+  .zone-radio { right: 12px; bottom: 88px; width: min(360px, calc(100vw - 24px)); }
+  .zone-radio .radio-screen { height: 130px; }
 }
 @media (max-width: 560px) { .where-cards { grid-template-columns: 1fr; } .where-cards canvas, .where-cards .zone-picture { height: 130px; } .dialog.where { padding: 18px; } }
 /* A flight has the screen for itself; the announcement stays in the bell. */

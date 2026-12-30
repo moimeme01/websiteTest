@@ -2,12 +2,14 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { ISLAND_PS, getModel, renderIsland, renderIslandLayers, snapAlpha, type IslandGeo } from "@/lib/iso";
 import StatusTag from "./StatusTag";
-import { planFlight, type Flight, type Phase, type PlacedGeo } from "@/lib/flight";
+import { HOLD_LIFT, HOLD_STEP, HOLD_V, holdPose, planFlight, planFromHold, planToHold, type FlightPose, type Hold, type Phase, type PlacedGeo } from "@/lib/flight";
+import { ZoneTraffic, type Mover } from "@/lib/zone-traffic";
+import { api } from "@/lib/client";
 import { liveryFor } from "@/config/airlines";
 import type { GatePlane, Status, WorldAirport } from "@/lib/social";
 import type { ZoneState } from "@/lib/friends-zone";
-import { ZONE, planeSprite, zoneGround, zoneThings, type ZoneGuest, type ZonePlan, type ZoneThing } from "@/lib/zone";
-import { ZONE_K, ZONE_MAP_K, beamOf, guestOf, landingLight, nightLights, zoneEnd, zonePicture, zoneStart } from "@/lib/zone-scene";
+import { ZONE, ZONE_HOLD, planeSprite, zoneGround, zoneThings, type ZoneGuest, type ZonePlan, type ZoneThing } from "@/lib/zone";
+import { ZONE_K, ZONE_MAP_K, beamOf, guestOf, landingLight, movingPlanes, nightLights, zoneEnd, zonePicture, zoneStart } from "@/lib/zone-scene";
 import { useNight } from "./useNight";
 
 /**
@@ -224,8 +226,8 @@ export default function WorldMap({ airports, plane, flight, onArrived, onPick, s
   /* ---- Drawing ---- */
   type Hi = { p: Placed; ground: HTMLCanvasElement; layers: { canvas: HTMLCanvasElement; depth: number }[]; world: PlacedGeo };
   /** The zone up close, for a flight there or back. */
-  type HiZone = { ground: ReturnType<typeof zoneGround>; things: (t: number) => ZoneThing[]; mine: ZoneGuest };
-  const film = useRef<{ plan: Flight; from: Hi | null; to: Hi | null; zone: HiZone | null; sprites: ReturnType<typeof planeSprites>; t: number } | null>(null);
+  type HiZone = { ground: ReturnType<typeof zoneGround>; things: (t: number) => ZoneThing[]; /** The planes of the others that move there now. */ others: Mover[]; sprite: ReturnType<typeof movingPlanes> };
+  const film = useRef<{ /** My plane now, and the seconds until it stops. */ pose: FlightPose; left: number; from: Hi | null; to: Hi | null; zone: HiZone | null; sprites: ReturnType<typeof planeSprites> } | null>(null);
 
   const draw = useCallback(
     (t: number) => {
@@ -295,7 +297,7 @@ export default function WorldMap({ airports, plane, flight, onArrived, onPick, s
         c.drawImage(img, dx, dy, w * scale * S, h * scale * S);
       };
 
-      const pose = F ? F.plan.at(F.t) : null;
+      const pose = F ? F.pose : null;
       const at = pose ? project(pose.x, pose.y) : null;
       const ps = F ? ZU / F.sprites.k : 1;
       /** A point of the flying plane on the screen: `a` ahead of its middle, `b` to the right, `h` high (plane units). */
@@ -306,7 +308,7 @@ export default function WorldMap({ airports, plane, flight, onArrived, onPick, s
       };
       const drawShadow = () => {
         if (!F || !pose || !at) return;
-        if (night) landingLight(c, F.sprites.model, on, beamOf(pose, F.plan.duration - F.t));
+        if (night) landingLight(c, F.sprites.model, on, beamOf(pose, F.left));
         const { shade } = F.sprites.get(pose.heading);
         c.globalAlpha = 1 / (1 + pose.lift * 0.08);
         put(shade.canvas, at.u - shade.cx * ps, at.v - shade.cy * ps + pose.lift * 0.35 * WK, shade.canvas.width, shade.canvas.height, ps);
@@ -319,6 +321,7 @@ export default function WorldMap({ airports, plane, flight, onArrived, onPick, s
         if (night) nightLights(c, F.sprites.model, on, ZU * S, t);
       };
       let shadowDone = false;
+      let highs: { lift: number; body: () => void }[] = [];
       const zoneTurn = () => {
         if (!zoneAt) return;
         const Z = F?.zone;
@@ -331,7 +334,29 @@ export default function WorldMap({ airports, plane, flight, onArrived, onPick, s
         const R = zoneAt.plan.ring + 75;
         let done = !(pose.lift < 9 && Math.abs(qx) < R && Math.abs(qy) < R);
         if (!done) drawShadow();
+        /* The others: on the ground between the buildings, in the sky over them. */
+        const moving = Z.others.map(({ p: who, pose: q, left, rolls }) => {
+          const sp = Z.sprite(who, q.heading);
+          const [co, si] = [Math.cos(q.heading), Math.sin(q.heading)];
+          const onto = (a: number, b: number, h: number): [number, number] => {
+            const [px, py] = [q.x + co * a - si * b, q.y + si * a + co * b];
+            return [X(zoneAt.u + (px - py) * ZU), Y(zoneAt.v + ((px + py) / 2 - h - q.lift) * ZU)];
+          };
+          if (night) landingLight(c, sp.m, onto, rolls ? beamOf(q, left) : 0);
+          c.globalAlpha = 1 / (1 + q.lift * 0.08);
+          put(sp.shade.canvas, zoneAt.u + (q.x - q.y) * ZU - sp.shade.cx * zs, zoneAt.v + ((q.x + q.y) / 2 + q.lift * 0.35) * ZU - sp.shade.cy * zs, sp.shade.canvas.width, sp.shade.canvas.height, zs);
+          c.globalAlpha = 1;
+          const body = () => {
+            put(sp.body.canvas, zoneAt.u + (q.x - q.y) * ZU - sp.body.cx * zs, zoneAt.v + ((q.x + q.y) / 2 - q.lift) * ZU - sp.body.cy * zs, sp.body.canvas.width, sp.body.canvas.height, zs);
+            if (night) nightLights(c, sp.m, onto, ZU * S, t);
+          };
+          return { q, body };
+        });
+        const lows = moving.filter((m) => m.q.lift < 9).sort((a, b) => a.q.x + a.q.y - b.q.x - b.q.y);
+        // Mine may circle between them: the highest is drawn last.
+        highs = moving.filter((m) => m.q.lift >= 9).map((m) => ({ lift: m.q.lift * ISLAND_PS, body: m.body }));
         for (const th of Z.things(t)) {
+          while (lows.length && th.depth > lows[0].q.x + lows[0].q.y) lows.shift()!.body();
           if (!done && th.depth > qx + qy) {
             drawBody();
             done = shadowDone = true;
@@ -339,6 +364,7 @@ export default function WorldMap({ airports, plane, flight, onArrived, onPick, s
           const sp = th.sprite(t);
           put(sp.canvas, zoneAt.u + (th.x - th.y) * ZU - sp.cx * zs, zoneAt.v + ((th.x + th.y) / 2) * ZU - sp.cy * zs, sp.canvas.width, sp.canvas.height, zs);
         }
+        lows.forEach((m) => m.body());
         if (!done) {
           drawBody();
           shadowDone = true;
@@ -378,10 +404,14 @@ export default function WorldMap({ airports, plane, flight, onArrived, onPick, s
         }
       });
       if (zoneI === order.length) zoneTurn();
+      highs.sort((a, b) => a.lift - b.lift);
       if (F && pose && !shadowDone) {
         drawShadow();
+        highs.filter((h) => h.lift <= pose.lift).forEach((h) => h.body());
         drawBody();
+        highs = highs.filter((h) => h.lift > pose.lift);
       }
+      highs.forEach((h) => h.body());
 
       // Clouds drift over the map; during a flight they pass between you and the ground.
       const cloudA = F && pose ? Math.min(1, pose.lift / 30) : 0.9;
@@ -472,11 +502,17 @@ export default function WorldMap({ airports, plane, flight, onArrived, onPick, s
       const B = to ? hi(to, home ? to.a.weekKey : null) : null;
       await wait();
       let Z: HiZone | null = null;
+      let traffic: ZoneTraffic | null = null;
+      let guests: ZoneGuest[] = [];
+      let mine: ZoneGuest | null = null;
+      let flown = !toZone;
       if ((toZone || fromZone) && zn && za) {
         const ground = zoneGround(za.plan, kind, ZONE_K);
-        const mine = guestOf({ username: airports[0].username, plane }, zn.myGate, 0, false, 0);
-        const guests = [...zn.members.filter((m) => m.arrived && !m.me).map((m) => guestOf(m, m.gate)), mine];
-        Z = { ground, things: zoneThings(za.plan, kind, ZONE_K, () => guests), mine };
+        mine = guestOf({ username: airports[0].username, plane }, zn.myGate, 0, false, 0, !toZone);
+        const own = mine;
+        traffic = new ZoneTraffic(zn.gates);
+        traffic.sync(zn.members.filter((m) => !m.me), zn.gates, performance.now() / 1000);
+        Z = { ground, things: zoneThings(za.plan, kind, ZONE_K, () => [...guests, own]), others: [], sprite: movingPlanes(ZONE_K, night) };
         await wait();
       }
       if (stop) return;
@@ -502,15 +538,81 @@ export default function WorldMap({ airports, plane, flight, onArrived, onPick, s
           }
         }
       }
-      film.current = { plan, from: A, to: B, zone: Z, sprites, t: 0 };
+      film.current = { pose: plan.at(0), left: plan.duration, from: A, to: B, zone: Z, sprites };
 
+      /*
+       * Only one plane lands at the friends' zone at a time. After take-off mine
+       * asks to land. If somebody else is on the way down, it joins the queue in
+       * the sky and circles there until it is its turn.
+       */
+      const o = za ? zoneOrigin(za) : [0, 0];
+      const circle: Hold = { x: o[0] + ZONE_HOLD.x * ISLAND_PS, y: o[1] + ZONE_HOLD.y * ISLAND_PS, r: ZONE_HOLD.r * ISLAND_PS };
+      const heightOf = (place: number) => (HOLD_LIFT + Math.max(0, place) * HOLD_STEP) * ISLAND_PS;
+      const speed = HOLD_V * ISLAND_PS;
+      let queue: { clear: boolean; place: number; first: string } = { clear: !toZone, place: 0, first: "" };
+      let asking = false;
+      let asked = -9;
+      let failed = 0;
+      const ask = async (now: number) => {
+        if (asking || now - asked < 1.3) return;
+        asking = true;
+        asked = now;
+        try {
+          const s = await api<ZoneState & { clear: boolean }>("/api/zone", "POST", { land: true });
+          failed = 0;
+          if (stop) return;
+          const others = s.members.filter((m) => !m.me);
+          // The gates of this map stay as they were at take-off.
+          traffic?.sync(others.filter((m) => m.gate < za!.plan.gates), zn!.gates, performance.now() / 1000);
+          const line = s.members.find((m) => m.me)?.line ?? 0;
+          const first = others.find((m) => m.air === "landing") ?? others.find((m) => m.line === line - 1);
+          queue = { clear: queue.clear || s.clear, place: line, first: first?.name.split(" ")[0] ?? "" };
+        } catch {
+          // No connection: do not stay in the sky for ever.
+          if (++failed > 3) queue = { ...queue, clear: true };
+        } finally {
+          asking = false;
+        }
+      };
+      /** Where my plane is: on the plan, on its way to the circle, on the circle, or coming down from it. */
+      let leg: { kind: "plan" | "join" | "circle" | "down"; plan: typeof plan; from: number; angle: number; lift: number } = { kind: "plan", plan, from: 0, angle: 0, lift: 0 };
+      let clearAt = 0;
       const { times, duration } = plan;
+      /** From here on it is too late to join the circle. */
+      const decide = times.air + (times.landed - times.air) * 0.42;
+      const fly = (t: number, dt: number): { pose: FlightPose; left: number } => {
+        if (toZone && t > times.air) ask(t);
+        if (queue.clear && !clearAt) clearAt = t;
+        // Cleared, and on my screen too the one before me stands at its gate.
+        const free = queue.clear && (!traffic?.busy || t - clearAt > 12);
+        if (leg.kind === "plan" && toZone && t >= decide && t < times.landed && t - dt < decide && !free) {
+          const lift = heightOf(queue.place - 1);
+          const { flight: join, angle } = planToHold(plan.at(t), circle, lift, 95);
+          leg = { kind: "join", plan: join, from: t, angle, lift };
+        }
+        const e = t - leg.from;
+        if (leg.kind === "join" && e >= leg.plan.duration) leg = { ...leg, kind: "circle", from: leg.from + leg.plan.duration };
+        if (leg.kind === "circle") {
+          leg.lift += (heightOf(queue.place - 1) - leg.lift) * (1 - Math.exp(-dt * 0.9));
+          const pose = holdPose(circle, leg.angle + ((t - leg.from) * speed) / circle.r, leg.lift);
+          if (!free) return { pose, left: 99 };
+          leg = { kind: "down", plan: planFromHold(pose, end_ as ReturnType<typeof zoneEnd>, circle.r, speed), from: t, angle: 0, lift: 0 };
+        }
+        const s = t - leg.from;
+        return { pose: leg.plan.at(s), left: leg.kind === "join" ? 99 : leg.plan.duration - s };
+      };
       const small = Math.min(1, sizeRef.current.w / 1000);
       const near = 3.4 * Math.max(0.6, small);
       const start = { ...cam.current };
       const INTRO = 1.5;
       /** How close the camera is at second t. */
       const zoomAt = (t: number) => {
+        if (leg.kind === "join" || leg.kind === "circle") return near * 0.3;
+        if (leg.kind === "down") {
+          const { times: d, duration: end } = leg.plan;
+          const s = t - leg.from;
+          return near * (s < d.landed - 1.5 ? 0.36 : s < d.arrive ? 0.6 : s < end - 1.2 ? 0.85 : 1.3);
+        }
         const keys: [number, number][] = [
           [0, near],
           [times.taxi, near],
@@ -526,11 +628,7 @@ export default function WorldMap({ airports, plane, flight, onArrived, onPick, s
         for (let i = 1; i < keys.length; i++) if (t <= keys[i][0]) return keys[i - 1][1] * Math.pow(keys[i][1] / keys[i - 1][1], ease((t - keys[i - 1][0]) / Math.max(0.01, keys[i][0] - keys[i - 1][0])));
         return keys[keys.length - 1][1];
       };
-      const focus = (t: number) => {
-        const p = plan.at(t);
-        const { u, v } = project(p.x, p.y, p.lift * 0.8);
-        return { u, v };
-      };
+      const focus = (p: FlightPose) => project(p.x, p.y, p.lift * 0.8);
       const t0 = performance.now();
       let phase = "";
       let last = t0;
@@ -539,26 +637,40 @@ export default function WorldMap({ airports, plane, flight, onArrived, onPick, s
         const dt = Math.min(0.1, (now - last) / 1000);
         last = now;
         const t = Math.max(0, s - INTRO);
-        film.current!.t = Math.min(t, duration);
-        const p = plan.at(t);
-        // Look a little ahead of the plane.
-        const f = focus(Math.min(duration, t + 0.35));
+        const { pose: p, left } = fly(t, dt);
+        // My part of the building grows when I touch the runway, and goes when I take off.
+        if (p.lift > 0.05) flown = true;
+        if (mine) mine.down = toZone ? mine.down || (flown && p.lift < 0.05) : mine.down && p.lift < 0.05;
+        Object.assign(film.current!, { pose: p, left });
+        if (traffic && Z) {
+          const seen = traffic.tick(now / 1000, leg.kind === "down" || (leg.kind === "plan" && t >= decide));
+          guests = seen.guests;
+          Z.others = seen.movers;
+        }
+        const waits = leg.kind === "join" || leg.kind === "circle";
+        // Look a little ahead of the plane. In the queue, look at the whole circle.
+        const f = waits ? project(circle.x + 25, circle.y + 45, leg.lift * 0.5) : focus(leg.kind === "plan" ? plan.at(Math.min(duration, t + 0.35)) : p);
         const z = zoomAt(t);
         if (s < INTRO) {
           const e = ease(s / INTRO);
           cam.current = { x: start.x + (f.u - start.x) * e, y: start.y + (f.v - start.y) * e, z: start.z * Math.pow(z / start.z, e) };
         } else {
-          const q = 1 - Math.exp(-dt * 7);
+          const slow = leg.kind !== "plan";
+          const q = 1 - Math.exp(-dt * (waits ? 1.6 : slow ? 3.5 : 7));
           const cur = cam.current;
-          cam.current = { x: cur.x + (f.u - cur.x) * q, y: cur.y + (f.v - cur.y) * q, z };
+          cam.current = { x: cur.x + (f.u - cur.x) * q, y: cur.y + (f.v - cur.y) * q, z: slow ? cur.z * Math.pow(z / cur.z, 1 - Math.exp(-dt * 1.7)) : z };
         }
-        if (p.phase !== phase) {
-          phase = p.phase;
+        const key = waits ? `wait ${queue.place} ${queue.first}` : p.phase;
+        if (waits && key !== phase) {
+          phase = key;
+          setCaption(queue.place > 1 ? `Waiting in the sky: number ${queue.place} in the queue` : `Waiting in the sky: ${queue.first || "another plane"} lands first`);
+        } else if (key !== phase) {
+          phase = key;
           const camp = night ? "the campfire" : "the friends' zone";
           setCaption(toZone && p.phase === "landed" ? "Welcome! Leave the runway by W" : toZone && p.phase === "arrive" ? `Around the ring to ${night ? "stand" : "gate"} ${zn!.myGate + 1}` : home && p.phase === "arrive" ? "Taxiing to your gate" : CAPTION[p.phase](toZone ? camp : home ? "your airport" : `${to!.a.name.split(" ")[0]}'s airport`));
         }
         drawRef.current(now / 1000);
-        if (t >= duration) {
+        if (left <= 0) {
           arrived.current();
           return;
         }

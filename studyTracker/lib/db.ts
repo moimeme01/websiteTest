@@ -136,6 +136,20 @@ function migrate(db: Database.Database) {
         session_id INTEGER,          -- studying here: the plane stays while this session runs, even with the page closed
         owner INTEGER REFERENCES users(id) ON DELETE CASCADE -- example friends: who asked for them
       );
+      CREATE TABLE IF NOT EXISTS zone_messages (    -- the tower radio of the friends' zone, see lib/zone-chat.ts
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        from_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        gate INTEGER NOT NULL,       -- gives the colour
+        text TEXT NOT NULL,
+        at INTEGER NOT NULL          -- in the future while an example friend is "typing"
+      );
+      CREATE INDEX IF NOT EXISTS idx_zone_messages_at ON zone_messages(at);
+      CREATE TABLE IF NOT EXISTS zone_heard (       -- who was there when it was said
+        message_id INTEGER NOT NULL REFERENCES zone_messages(id) ON DELETE CASCADE,
+        user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        PRIMARY KEY (user_id, message_id)
+      ) WITHOUT ROWID;
+      CREATE INDEX IF NOT EXISTS idx_zone_heard_message ON zone_heard(message_id);
       CREATE TABLE IF NOT EXISTS app_settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS events (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -152,6 +166,9 @@ function migrate(db: Database.Database) {
 
     // 0 while the plane is still in the air: its place is reserved, but nobody sees it yet.
     if (!hasColumn(db, "visits", "arrived")) db.exec("ALTER TABLE visits ADD COLUMN arrived INTEGER NOT NULL DEFAULT 1");
+
+    // The queue in the sky of the friends' zone: when a plane asked to land, and when it was allowed to.
+    if (!hasColumn(db, "zone", "approach")) db.exec("ALTER TABLE zone ADD COLUMN approach INTEGER; ALTER TABLE zone ADD COLUMN cleared INTEGER");
 
     // Every account has its own island: a shape (config/islands.ts) and a seed for its coast.
     if (!hasColumn(db, "users", "island_shape")) db.exec("ALTER TABLE users ADD COLUMN island_shape INTEGER; ALTER TABLE users ADD COLUMN island_seed INTEGER");
@@ -194,10 +211,12 @@ export type AppSettings = {
   inviteCode: string;
   /** Message shown to everybody at the top of the dashboard ("" = none). */
   announcement: string;
+  /** The example (AI) friends are hidden everywhere. Their data stays in the database. */
+  hideExamples: boolean;
 };
 
 export function getAppSettings(): AppSettings {
-  const out: Record<string, unknown> = { signup: "open", inviteCode: "", announcement: "" };
+  const out: Record<string, unknown> = { signup: "open", inviteCode: "", announcement: "", hideExamples: false };
   for (const r of db().prepare("SELECT key, value FROM app_settings").all() as { key: string; value: string }[]) out[r.key] = JSON.parse(r.value);
   return out as AppSettings;
 }
@@ -205,6 +224,9 @@ export function saveAppSettings(patch: Partial<AppSettings>) {
   const st = db().prepare("INSERT INTO app_settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value");
   for (const [k, v] of Object.entries(patch)) st.run(k, JSON.stringify(v));
 }
+
+/** SQL condition on `users u`: this account can be seen (example friends can be hidden on the Admin page). */
+export const visibleUser = () => (getAppSettings().hideExamples ? "u.is_demo = 0" : "1");
 
 /** Line in the activity log of the admin page (the last 1000 are kept). */
 export function logEvent(kind: string, who: string, detail = "") {

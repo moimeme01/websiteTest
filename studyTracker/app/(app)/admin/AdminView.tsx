@@ -72,7 +72,7 @@ export default function AdminView({ me, users, overview, app, version, now, inbo
   const tiles: [string, React.ReactNode, string][] = [
     ["Accounts", String(real.length), `${real.filter((u) => now - Date.parse(u.created_at) < 7 * 86_400_000).length} new in 7 days`],
     ["Active today", String(real.filter((u) => seen(u, 86_400_000)).length), `${real.filter((u) => seen(u, 7 * 86_400_000)).length} in the last 7 days`],
-    ["Studying now", String(real.filter((u) => u.running).length), demo.length ? `plus ${demo.filter((u) => u.running).length} example friends` : "timers running"],
+    ["Studying now", String(real.filter((u) => u.running).length), demo.length ? `plus ${demo.filter((u) => u.running).length} AI friends` : "timers running"],
     ["Hours this week", <Count key="v" still value={real.reduce((a, u) => a + u.weekMs, 0)} />, `${fmtDuration(real.reduce((a, u) => a + u.totalMs, 0), { zero: "0h" })} in total`],
     ["Database", `${overview.sizeMb} MB`, `v${version}, up ${fmtDuration(overview.upMs, { zero: "just now" })}`],
   ];
@@ -131,10 +131,10 @@ export default function AdminView({ me, users, overview, app, version, now, inbo
           <section className="card">
             <div className="between wrap">
               <h2>Study hours per day, all accounts</h2>
-              <label className="check lbl">
+              {demo.length > 0 && <label className="check lbl">
                 <input type="checkbox" checked={examples} onChange={(e) => setExamples(e.target.checked)} />
-                Include example friends
-              </label>
+                Include AI friends
+              </label>}
             </div>
             <div style={{ height: 210 }}>
               <ResponsiveContainer width="100%" height="100%">
@@ -309,25 +309,38 @@ export default function AdminView({ me, users, overview, app, version, now, inbo
 
 
           <section className="card col" style={{ gap: 10 }}>
-            <h2 style={{ margin: 0 }}>Example friends</h2>
+            <div className="between">
+              <h2 style={{ margin: 0 }}>AI friends</h2>
+              {overview.demo > 0 && <span className={`chip${app.hideExamples ? "" : " dark"}`}>{app.hideExamples ? "Hidden" : "Visible"}</span>}
+            </div>
             <p className="lbl" style={{ margin: 0 }}>
-              {demo.length ? `${demo.length} invented students. They study by themselves and answer in the chat.` : "None at the moment."}
+              {!overview.demo
+                ? "None at the moment."
+                : app.hideExamples
+                  ? `${overview.demo} example friends are hidden for everybody. Their airports, hours and messages are kept.`
+                  : `${overview.demo} example friends. They study by themselves and answer in the chat. You can hide them for everybody: nothing is erased.`}
             </p>
             <div className="row wrap" style={{ gap: 8 }}>
-              {demo.length ? (
+              {!overview.demo ? (
+                <button type="button" className="btn ghost sm" onClick={() => run(async () => (await api("/api/admin/demo", "POST", { action: "add" }), "The AI friends are added."))}>
+                  Add AI friends
+                </button>
+              ) : app.hideExamples ? (
+                <button type="button" className="btn sm" onClick={() => run(async () => (await api("/api/admin/demo", "POST", { action: "show" }), "The AI friends are visible again."))}>
+                  Show the AI friends
+                </button>
+              ) : (
                 <>
+                  <button type="button" className="btn sm" onClick={() => run(async () => (await api("/api/admin/demo", "POST", { action: "hide" }), setExamples(false), "The AI friends are hidden for everybody. Their data is kept."))}>
+                    Hide the AI friends
+                  </button>
                   <button type="button" className="btn ghost sm" onClick={() => run(async () => `${(await api<{ name: string }>("/api/admin/demo", "POST", { action: "visit" })).name} is landing at your gate: open your dashboard.`)}>
                     Send one to my gate
                   </button>
-                  <button type="button" className="btn ghost sm" onClick={() => run(async () => `${(await api<{ names: string[] }>("/api/admin/demo", "POST", { action: "zone" })).names.join(", ")} study at the friends' zone for 30 minutes: open the Friends page.`)}>
+                  <button type="button" className="btn ghost sm" onClick={() => run(async () => `${(await api<{ names: string[] }>("/api/admin/demo", "POST", { action: "zone" })).names.join(", ")} fly to the friends' zone now and land one by one. They study there for 30 minutes.`)}>
                     Send three to the friends&apos; zone
                   </button>
-                  {twice("demo", "Remove them all", () => run(async () => (await api("/api/admin/demo", "POST", { action: "remove" }), setSure(""), "Example friends removed.")))}
                 </>
-              ) : (
-                <button type="button" className="btn ghost sm" onClick={() => run(async () => (await api("/api/admin/demo", "POST", { action: "add" }), "Example friends are back."))}>
-                  Bring them back
-                </button>
               )}
             </div>
           </section>

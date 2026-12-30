@@ -4,7 +4,7 @@
  * `refreshDemo` writes the sessions they "did" since the last call, and leaves
  * a running timer when they are studying right now.
  */
-import { db, giveIslands, logEvent, nowIso } from "./db";
+import { db, getAppSettings, giveIslands, logEvent, nowIso, saveAppSettings } from "./db";
 import { saveSettings } from "./data";
 import { addDays, dayKey, weekStart } from "./time";
 import { DEMO_FRIENDS, type DemoFriend } from "@/config/demo-friends";
@@ -72,6 +72,8 @@ export function refreshDemo(force = false) {
   const now = Date.now();
   if (!force && now - (globalThis.__airportDemoAt ?? 0) < 20_000) return;
   globalThis.__airportDemoAt = now;
+  // Hidden: nobody sees them. When they come back, the days in between are filled in.
+  if (getAppSettings().hideExamples) return;
   const users = demoUsers();
   if (!users.length) return;
   const d = db();
@@ -142,13 +144,16 @@ export function addDemoFriends(uid: number) {
   logEvent("example friends", "Example friends", "were added");
 }
 
-export function removeDemoFriends() {
-  db().prepare("DELETE FROM users WHERE is_demo = 1").run();
-  logEvent("example friends", "Example friends", "were removed");
+/** Hide the example friends from every page and everybody, or show them again. Nothing is erased. */
+export function hideDemoFriends(hide: boolean) {
+  saveAppSettings({ hideExamples: hide });
+  if (!hide) refreshDemo(true);
+  logEvent("example friends", "Example friends", hide ? "were hidden (their data is kept)" : "are visible again");
 }
 
 /** An example friend parks at your gate for ten minutes (to try the host side of a visit). */
 export function sendDemoVisitor(uid: number) {
+  if (getAppSettings().hideExamples) return null;
   const pool = db()
     .prepare("SELECT u.id, u.name, u.username FROM users u JOIN friendships f ON (f.from_id = u.id AND f.to_id = ?) OR (f.to_id = u.id AND f.from_id = ?) WHERE u.is_demo = 1 AND f.accepted = 1 AND u.id NOT IN (SELECT user_id FROM sessions WHERE end_at IS NULL AND user_id IS NOT NULL) AND u.id NOT IN (SELECT host_id FROM visits WHERE visitor_id = ? AND until > ?)")
     .all(uid, uid, uid, Date.now()) as { id: number; name: string; username: string }[];
@@ -165,14 +170,23 @@ const LINES = ["Same here.", "Ha, true.", "How is your week going?", "I need thr
 const ANSWERS = ["Sure!", "Of course.", "Good question. Ask me after this chapter.", "I think so, yes.", "Hmm, let me think about it."];
 const BUSY = ["In a session, I will answer properly at the break!", "Focus mode on. Talk in a bit?", "Studying right now, but nice to see you here."];
 
-/** Example friends answer after a few seconds. */
-export function demoReply(demo: { id: number; username: string }, toId: number, text: string | null, studying: boolean) {
-  const f = DEMO_FRIENDS.find((x) => x.username === demo.username);
+/** What an example friend answers. `said`: their last lines, which they do not repeat. `text` null: they say hello to a visitor. */
+export function demoLine(username: string, text: string | null, said: string[], studying = false) {
+  const f = DEMO_FRIENDS.find((x) => x.username === username);
   const pick = (l: string[]) => l[Math.floor(Math.random() * l.length)];
-  const said = new Set((db().prepare("SELECT text FROM messages WHERE from_id = ? AND to_id = ? ORDER BY id DESC LIMIT 6").all(demo.id, toId) as { text: string }[]).map((m) => m.text));
-  const fresh = (l: string[]) => pick(l.filter((x) => !said.has(x)).length ? l.filter((x) => !said.has(x)) : l);
-  const answer =
-    text === null ? (studying ? fresh(BUSY) : fresh(HELLO)) : studying && !BUSY.some((b) => said.has(b)) ? fresh(BUSY) : /\b(bye|ciao|see you|later)\b/i.test(text) ? "Safe flight home!" : /\?/.test(text) ? fresh(ANSWERS) : fresh([...(f?.says ?? []), ...(f?.says ?? []), ...LINES]);
-  db().prepare("INSERT INTO messages (from_id, to_id, text, at) VALUES (?, ?, ?, ?)").run(demo.id, toId, answer, Date.now() + 2200 + Math.random() * 2500);
+  const fresh = (l: string[]) => {
+    const other = l.filter((x) => !said.includes(x));
+    return pick(other.length ? other : l);
+  };
+  if (text === null) return studying ? fresh(BUSY) : fresh(HELLO);
+  if (studying && !BUSY.some((b) => said.includes(b))) return fresh(BUSY);
+  if (/\b(bye|ciao|see you|later)\b/i.test(text)) return "Safe flight home!";
+  if (/\?/.test(text)) return fresh(ANSWERS);
+  return fresh([...(f?.says ?? []), ...(f?.says ?? []), ...LINES]);
 }
 
+/** Example friends answer after a few seconds. */
+export function demoReply(demo: { id: number; username: string }, toId: number, text: string | null, studying: boolean) {
+  const said = (db().prepare("SELECT text FROM messages WHERE from_id = ? AND to_id = ? ORDER BY id DESC LIMIT 6").all(demo.id, toId) as { text: string }[]).map((m) => m.text);
+  db().prepare("INSERT INTO messages (from_id, to_id, text, at) VALUES (?, ?, ?, ?)").run(demo.id, toId, demoLine(demo.username, text, said, studying), Date.now() + 2200 + Math.random() * 2500);
+}

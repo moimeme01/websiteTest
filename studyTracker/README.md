@@ -107,12 +107,22 @@ friend who is in a group and you can join the group instead.
 
 After sunset the round terminal makes way for a campfire. The hour is that of the real sunset where each person is, worked
 out from the time zone of their browser (`lib/sun.ts`, `config/time-zones.ts`); the app never asks for a location.
-Only one plane moves at a time, so planes never meet (`lib/zone-traffic.ts`). Who is there and at which gate is decided
+The middle of the zone grows with the people: one building for the first one and a pavilion for each other person, or one
+coloured flame each (`lib/zone-center.ts`). A part grows when its plane touches the runway and goes when it takes off.
+
+Only one plane moves at a time, so planes never meet (`lib/zone-traffic.ts`). When several people arrive together, the
+server clears one to land (`askToLand` in `lib/friends-zone.ts`) and the others circle over the zone until it is their turn.
+
+Everybody at the zone, or on the way to it, hears the **tower radio** (`lib/zone-chat.ts`). Like a real voice, a message only
+reaches the people who are there at that moment. Each gate has its own colour (`lib/people-colors.ts`), used on the radio,
+over the plane, on the rug and in the fire.
+
+Who is there and at which gate is decided
 in `lib/friends-zone.ts`. On the Admin page you can send three example friends to the zone to try it alone.
 
 The first account starts with 14 invented friends, written in `config/demo-friends.ts`. They study at their own times
-(from their profile, no server job needed) and send short automatic answers. Remove them or bring them back on the
-Admin page.
+(from their profile, no server job needed) and send short automatic answers. On the Admin page you can hide them for
+everybody and show them again: nothing is erased.
 
 ## Admin page
 
@@ -346,7 +356,9 @@ lib/island.ts        the land: coast, beaches, runways (config/islands.ts holds 
 lib/island-draw.ts   draws the land and its sights (volcano, villages, boats, trees)
 lib/studying.ts      the follow-me car of whoever is studying
 lib/flight.ts        the path and speed of the flight between two islands
-lib/friends-zone.ts  who shares the friends' zone, and at which gate
+lib/friends-zone.ts  who shares the friends' zone, at which gate, and who lands first
+lib/zone-chat.ts     the tower radio of the zone (people-colors.ts: one colour per person)
+lib/zone-center.ts   the pavilions and the campfire, which grow with the people
 lib/zone.ts          the island of the zone (zone-scene.ts: its pictures, zone-traffic.ts: one plane at a time)
 lib/sun.ts           sunset and sunrise where the user is
 lib/holiday.ts       holiday periods (holiday-scene.ts: the snow and the lagoon)

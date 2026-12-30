@@ -18,6 +18,7 @@
 import { PLANE_MODELS, type PlaneModel } from "@/config/plane-models";
 import type { Livery } from "@/config/airlines";
 import { C, Iso, circle, drawPerson, drawPlane, drawText, drawTree, frame, mix, shade, withOutline, type P2, type RGB } from "./iso";
+import { drawBuildings, drawFire, type Seat } from "./zone-center";
 import { drawCastShadow, planeDoors } from "./plane";
 
 export type ZoneKind = "terminal" | "camp";
@@ -45,6 +46,9 @@ export type ZonePlan = {
   /** Angle of each stand, seen from the middle. */
   angles: number[];
 };
+
+/** Planes wait in the sky here, one above the other, until the runway is free. The same for every size of the zone. */
+export const ZONE_HOLD = { x: -6, y: -62, r: 42 };
 
 /** Room for `gates` planes (at least 4 stands' worth of space). */
 export function zonePlan(gates: number): ZonePlan {
@@ -322,9 +326,13 @@ export function zoneGround(z: ZonePlan, kind: ZoneKind, k: number): { canvas: HT
     c.fill();
     c.restore();
   } else {
-    // Service road around the terminal.
+    // Service road around the terminal; the buildings stand in a garden.
     const r = z.nose - 3.4;
     s.flat(circle(0, 0, r + 1.5, 64), 0.05, [92, 97, 106]);
+    s.flat(circle(0, 0, r - 2.6, 64), 0.052, [222, 212, 188]);
+    s.flat(circle(0, 0, r - 3.1, 64), 0.053, [118, 184, 98]);
+    for (let i = 0; i < r * r * 1.6; i++) { const [a, q] = [rnd(i, 21) * 6.2832, Math.sqrt(rnd(i, 22)) * (r - 3.4)]; s.px(Math.cos(a) * q, Math.sin(a) * q, 0.054, 2, 1, i % 5 ? [102, 168, 86] : [236, 214, 130]); }
+    s.flat(circle(0, 0, 6, 48), 0.055, [222, 212, 188]);
     for (let i = 0; i < 40; i += 2) { const [a, b] = [(i / 40) * 6.2832, ((i + 1) / 40) * 6.2832]; s.flat([[Math.cos(a) * r, Math.sin(a) * r], [Math.cos(b) * r, Math.sin(b) * r], [Math.cos(b) * (r + 0.16), Math.sin(b) * (r + 0.16)], [Math.cos(a) * (r + 0.16), Math.sin(a) * (r + 0.16)]], 0.055, T.white); }
   }
   return { canvas, ox, oy };
@@ -356,60 +364,11 @@ export function planeSprite(m: PlaneModel, livery: Livery, heading: number, k: n
 
 const outlined = (s: Iso, x: number, y: number, r: number, h: number, draw: (l: Iso) => void, night = false) => withOutline(s, { x0: x - r, y0: y - r, x1: x + r, y1: y + r, z0: 0, z1: h }, draw, night ? [18, 20, 36] : undefined);
 
-/** The round terminal, with its roof garden and tower. */
-function drawTerminal(s: Iso, z: ZonePlan, t: number) {
-  const R = z.nose - 6.4;
-  const wall = (r: number, a: number, b: number, top: RGB, l: RGB, rr: RGB, n = 64) => s.prism(circle(0, 0, r, n), a, b, top, l, rr);
-  wall(R, 0, 1.5, C.term, C.termL, C.termR);
-  wall(R - 0.2, 1.5, 5.4, C.glass, C.glassL, C.glassR);
-  const front = (a: number) => Math.cos(a) + Math.sin(a) > 0.02;
-  // Doors, reflections, people behind the glass, mullions.
-  for (let i = 0; i < 14; i++) {
-    const a = -0.75 + (i / 13) * 3.07;
-    if (!front(a)) continue;
-    s.poly([0, 0.09].flatMap((d, j) => (j ? [[Math.cos(a + d) * (R + 0.03), Math.sin(a + d) * (R + 0.03), 1.2], [Math.cos(a + d) * (R + 0.03), Math.sin(a + d) * (R + 0.03), 0.05]] : [[Math.cos(a) * (R + 0.03), Math.sin(a) * (R + 0.03), 0.05], [Math.cos(a) * (R + 0.03), Math.sin(a) * (R + 0.03), 1.2]]) as [number, number, number][]), [98, 104, 116]);
-  }
-  const q = R - 0.17;
-  for (let a = -0.7; a < 2.3; a += 0.24) s.poly([[Math.cos(a) * q, Math.sin(a) * q, 1.7], [Math.cos(a + 0.04) * q, Math.sin(a + 0.04) * q, 1.7], [Math.cos(a + 0.12) * q, Math.sin(a + 0.12) * q, 5.2], [Math.cos(a + 0.08) * q, Math.sin(a + 0.08) * q, 5.2]], mix(C.glassR, [255, 255, 255], 0.24));
-  for (let i = 0; i < 30; i++) {
-    const w = i % 3 === 0;
-    const a = -0.72 + ((((rnd(i, 1) * 3 + (w ? t * 0.035 * (i % 2 ? 1 : -1) : 0)) % 3) + 3) % 3);
-    drawPerson(s, Math.cos(a) * q, Math.sin(a) * q, 1.7, mix([60, 80, 140], [230, 120, 80], rnd(i, 5)), w ? Math.floor(t * 6) + i : 0, 0.72);
-  }
-  for (let i = 0; i < 64; i++) {
-    const a = (i / 64) * Math.PI * 2;
-    if (front(a)) s.poly([[Math.cos(a) * (q + 0.03), Math.sin(a) * (q + 0.03), 1.5], [Math.cos(a + 0.013) * (q + 0.03), Math.sin(a + 0.013) * (q + 0.03), 1.5], [Math.cos(a + 0.013) * (q + 0.03), Math.sin(a + 0.013) * (q + 0.03), 5.4], [Math.cos(a) * (q + 0.03), Math.sin(a) * (q + 0.03), 5.4]], [218, 224, 232]);
-  }
-  wall(R + 0.5, 5.4, 6.7, C.term, C.termL, C.termR);
-  s.flat(circle(0, 0, R - 0.5, 64), 6.72, [206, 199, 184]);
-  // Garden: grass, a path, trees and tables.
-  s.flat(circle(0, 0, R - 1.8, 64), 6.74, [126, 190, 104]);
-  s.flat(circle(0, 0, R - 5.2, 48), 6.75, [226, 214, 186]);
-  for (let i = 0; i < 260; i++) { const [a, r] = [rnd(i, 21) * 6.2832, R - 5 + rnd(i, 22) * 3.1]; s.px(Math.cos(a) * r, Math.sin(a) * r, 6.76, 1, 1, i % 4 ? [104, 170, 90] : [240, 214, 120]); }
-  const things: { d: number; f: () => void }[] = [];
-  const at = (x: number, y: number, f: () => void) => things.push({ d: x + y, f });
-  for (let i = 0; i < 10; i++) {
-    const a = 0.31 + (i / 10) * Math.PI * 2;
-    const [x, y] = [Math.cos(a) * (R - 3.4), Math.sin(a) * (R - 3.4)];
-    if (i % 2) at(x, y, () => { s.cube(x - 0.12, y - 0.12, x + 0.12, y + 0.12, 6.75, 7.6, C.trunk); pr(s, circle(x, y, 0.95, 10), 7.5, 8.6, [84, 160, 84]); pr(s, circle(x, y, 0.62, 10), 8.6, 9.3, [112, 184, 96]); });
-    else at(x, y, () => { drawPerson(s, x - 0.8, y - 0.8, 6.75, ([[180, 83, 31], [60, 100, 160], [150, 90, 170]] as RGB[])[i % 3], 0, 0.72); pr(s, circle(x, y, 0.6, 12), 6.75, 7.5, [184, 130, 84]); drawPerson(s, x + 0.9, y + 0.5, 6.75, ([[90, 160, 110], [210, 170, 60], [200, 80, 70]] as RGB[])[i % 3], 0, 0.72); });
-  }
-  at(0, 0, () => {
-    wall(2.6, 6.75, 9.2, C.glass, C.glassL, C.glassR, 28);
-    wall(2.9, 9.2, 9.9, C.term, C.termL, C.termR, 28);
-    wall(0.95, 9.9, 15, [226, 220, 206], [204, 197, 182], [172, 164, 148], 18);
-    wall(1.0, 12, 12.9, [200, 74, 60], [180, 62, 50], [150, 50, 42], 18);
-    wall(2, 15, 15.6, C.term, C.termL, C.termR, 24);
-    wall(1.8, 15.6, 17.6, C.glass, C.glassL, C.glassR, 24);
-    wall(2.2, 17.6, 18.2, [180, 83, 31], [156, 70, 26], [130, 58, 20], 24);
-    s.cube(-0.07, -0.07, 0.07, 0.07, 18.2, 20.4, [60, 62, 70]);
-    s.px(0, 0, 20.5, 3, 3, Math.floor(t * 1.5) % 2 ? [255, 90, 70] : [170, 50, 44]);
-  });
-  things.sort((a, b) => a.d - b.d).forEach((o) => o.f());
-}
-
 /** The glass corridor from the terminal to the door of the plane. `dock`: 0 pulled back, 1 on the door. */
-function drawBridge(s: Iso, z: ZonePlan, a: number, m: PlaneModel, dock: number) {
+function drawBridge(pen: Iso, z: ZonePlan, a: number, m: PlaneModel, dock: number, grow = 1) {
+  // It rises from the ground together with the building.
+  const s = grow < 1 ? (Object.create(pen) as Iso) : pen;
+  if (grow < 1) s.p = (x, y, h = 0) => pen.p(x, y, h * grow);
   const f = frame(0, 0, a);
   const door = planeDoors(m).main[0];
   const fw = m.width / 2;
@@ -440,7 +399,10 @@ function truck(s: Iso, x: number, y: number, ang: number, c: RGB, kind: number) 
   parts.sort((p, q) => f.at(p.a, 0).reduce((u, v) => u + v) - f.at(q.a, 0).reduce((u, v) => u + v)).forEach((p) => p.g());
 }
 
-export type ZoneGuest = { gate: number; model: PlaneModel; livery: Livery; /** 0–1: trucks at the plane, bridge on the door. */ served: number; /** The plane itself stands there (otherwise it is on its way). */ here: boolean; /** Colour of the shirt, by the fire. */ shirt?: RGB; hair?: RGB; /** 0 at the plane, 1 on the rug. */ walk?: number };
+export type ZoneGuest = { gate: number; model: PlaneModel; livery: Livery; /** 0–1: trucks at the plane, bridge on the door. */ served: number; /** The plane itself stands there (otherwise it is on its way). */ here: boolean; /** Colour of the shirt, by the fire. */ shirt?: RGB; hair?: RGB; /** 0 at the plane, 1 on the rug. */ walk?: number; /** The colour of this person everywhere. */ color: RGB; /** Its plane has touched the runway and not left it: the building and the fire count this person. */ down: boolean };
+
+/** Seconds for the building or the fire to grow by one person. */
+const GROW_S = 2.8;
 
 /** Everything that stands on the zone; the moving plane goes between them by depth. */
 export function zoneThings(z: ZonePlan, kind: ZoneKind, k: number, guests: () => ZoneGuest[]): (t: number) => ZoneThing[] {
@@ -533,47 +495,59 @@ export function zoneThings(z: ZonePlan, kind: ZoneKind, k: number, guests: () =>
     tent(Math.cos(ta) * (R - 5) - 1, Math.sin(ta) * (R - 5) - 1, [216, 120, 62]);
     const tb = z.angles[3 % N] + Math.PI / N;
     tent(Math.cos(tb) * (R - 4.6), Math.sin(tb) * (R - 4.6), [74, 128, 176]);
-    for (const a of [0.9, 2.5, 4.1, 5.7]) { const [x, y] = [Math.cos(a) * 3.8, Math.sin(a) * 3.8]; still(x, y, 1.6, 2, (s) => { const f = frame(x, y, a + Math.PI / 2); s.prism(f.rect(-1.3, 1.3, -0.35, 0.35), 0, 0.6, [178, 128, 84], [150, 104, 68], [116, 78, 52]); }); }
+    for (const a of [0.9, 2.5, 4.1, 5.7]) { const [x, y] = [Math.cos(a) * 4.9, Math.sin(a) * 4.9]; still(x, y, 1.6, 2, (s) => { const f = frame(x, y, a + Math.PI / 2); s.prism(f.rect(-1.3, 1.3, -0.35, 0.35), 0, 0.6, [178, 128, 84], [150, 104, 68], [116, 78, 52]); }); }
   }
 
   const rug = (g: ZoneGuest) => { const a = z.angles[g.gate] + (night ? 0.36 : 0); return [Math.cos(a) * 7.4, Math.sin(a) * 7.4] as P2; };
 
+  /* The middle follows the people: their part grows when their plane touches the runway. */
+  const grown = new Map<number, { g: number; pav: number; owner: boolean; color: RGB; end: P2 }>();
+  let before = -1;
+  let growing = false;
+  const doorOf = (m: PlaneModel) => m.width / 2 + 4;
+  const count = (all: ZoneGuest[]): Seat[] => {
+    const now = performance.now() / 1000;
+    const step = before < 0 ? 1 : Math.min(0.2, now - before) / GROW_S;
+    before = now;
+    growing = false;
+    const here = all.filter((g) => g.down);
+    for (const g of here) {
+      const f = frame(0, 0, z.angles[g.gate]);
+      const end = night ? f.at(5, 1.9) : f.at(z.nose - 6.7, doorOf(g.model));
+      const o = grown.get(g.gate);
+      if (o) Object.assign(o, { color: g.color, end });
+      else grown.set(g.gate, { g: 0, pav: 0, owner: false, color: g.color, end });
+    }
+    // The main building is the pavilion of the one who was here first.
+    if (![...grown].some(([gate, o]) => o.owner && here.some((g) => g.gate === gate)) && here.length) {
+      grown.forEach((o) => (o.owner = false));
+      grown.get(here[0].gate)!.owner = true;
+    }
+    for (const [gate, o] of [...grown]) {
+      const to = here.some((g) => g.gate === gate) ? 1 : 0;
+      const was = o.g + o.pav;
+      const go = (v: number, up: boolean) => (up ? Math.min(1, v + step) : Math.max(0, v - step));
+      o.g = go(o.g, !!to);
+      o.pav = go(o.pav, !!to && !o.owner);
+      if (o.g + o.pav !== was) growing = true;
+      if (!to && !o.g) grown.delete(gate);
+    }
+    return [...grown].map(([gate, o]) => ({ gate, ...o }));
+  };
+
   return (t: number) => {
     const out = [...fixed];
     const f8 = Math.floor(t * 8);
+    const all = guests();
+    const seats = count(all);
     if (!night) {
-      if (last !== f8) moving = sprite(0, 0, z.nose - 5.8, 21, k, (s) => drawTerminal(s, z, t), moving);
+      if (last !== f8 || growing) moving = sprite(0, 0, z.nose - 5.8, 21, k, (s) => drawBuildings(s, seats, z.nose - 6.4, t), moving);
       last = f8;
       out.push({ x: 0, y: 0, depth: 0, sprite: () => moving! });
     } else {
-      const fire = sprite(0, 0, 3, 9, k, (s) => {
-        for (let i = 0; i < 11; i++) { const a = (i / 11) * 6.2832; const [x, y] = [Math.cos(a) * 1.7, Math.sin(a) * 1.7]; if (x + y <= 0) pr(s, circle(x, y, 0.42, 7), 0, 0.55, [146, 136, 132]); }
-        s.flat(circle(0, 0, 1.4, 16), 0.05, [70, 40, 34]);
-        for (const a of [0.4, 1.5, 2.6]) { const f = frame(0, 0, a); pr(s, f.rect(-1.2, 1.2, -0.2, 0.2), 0.05, 0.5, [128, 82, 52]); }
-        // Flames: layers of tongues that dance.
-        for (const [r, h, col] of [[1.15, 3.6, [236, 92, 36]], [0.85, 2.8, [252, 158, 52]], [0.5, 1.9, [255, 228, 130]]] as [number, number, RGB][])
-          for (let i = 0; i < 5; i++) {
-            const a = (i / 5) * 6.2832 + 0.6;
-            const hh = h * (0.62 + 0.38 * Math.sin(t * 9 + i * 2.1 + h)) * (i % 2 ? 0.8 : 1);
-            const [x, y] = [Math.cos(a) * r * 0.5, Math.sin(a) * r * 0.5];
-            const w = r * 0.55;
-            s.poly([[x - w, y + w, 0.35], [x + w, y - w, 0.35], [x + w * 0.7, y - w * 0.7, 0.35 + hh * 0.45], [x + Math.sin(t * 6 + i) * 0.2, y, 0.35 + hh], [x - w * 0.7, y + w * 0.7, 0.35 + hh * 0.4]], col);
-          }
-        for (let i = 0; i < 11; i++) { const a = (i / 11) * 6.2832; const [x, y] = [Math.cos(a) * 1.7, Math.sin(a) * 1.7]; if (x + y > 0) pr(s, circle(x, y, 0.42, 7), 0, 0.55, [176, 140, 116]); }
-        for (let i = 0; i < 12; i++) { const e = (t * 0.45 + rnd(i, 41)) % 1; s.px((rnd(i, 42) - 0.5) * 2 + Math.sin(t * 2 + i) * 0.5 * e, (rnd(i, 43) - 0.5) * 2, 2 + e * 6, 2, 2, mix([255, 210, 110], [200, 80, 50], e)); }
-      });
-      out.push({ x: 0, y: 0, depth: 0, sprite: () => fire });
+      moving = sprite(0, 0, 6, 23, k, (s) => drawFire(s, seats, t), moving);
+      out.push({ x: 0, y: 0, depth: 0, sprite: () => moving! });
     }
-    const all = guests();
-    // Free gates: the bridge waits, pulled back.
-    if (!night)
-      z.angles.forEach((a, i) => {
-        if (all.some((g) => g.gate === i)) return;
-        const m = PLANE_MODELS.airliner[0];
-        const [bx, by] = frame(0, 0, a).at(z.nose - 1, m.width / 2 + 2);
-        const br = keep(`free${i}`, () => sprite(bx, by, 10, 5, k, (s) => drawBridge(s, z, a, m, 0)));
-        out.push({ x: bx, y: by, depth: bx + by, sprite: () => br });
-      });
     for (const g of all) {
       const a = z.angles[g.gate];
       const f = frame(0, 0, a);
@@ -586,11 +560,12 @@ export function zoneThings(z: ZonePlan, kind: ZoneKind, k: number, guests: () =>
         out.push({ x: px, y: py, depth: depth - 40, sprite: () => sh });
         out.push({ x: px, y: py, depth, sprite: () => sp });
       }
-      if (!night) {
+      const grow = Math.round((grown.get(g.gate)?.g ?? 0) * 40) / 40;
+      if (!night && grow > 0) {
         const step = Math.round(Math.max(0, Math.min(1, g.served * 1.6)) * 14) / 14;
         const viewer = Math.cos(a) - Math.sin(a) > 0;
         const [bx, by] = f.at(z.nose - 1, m.width / 2 + 2);
-        const br = keep(`b${g.gate}${m.id}${step}`, () => sprite(bx, by, 10, 5, k, (s) => drawBridge(s, z, a, m, step)));
+        const br = keep(`b${g.gate}${m.id}${step}|${grow}`, () => sprite(bx, by, 10, 5, k, (s) => drawBridge(s, z, a, m, step, Math.min(1, grow * 1.6))));
         out.push({ x: bx, y: by, depth: g.here || g.served > 0 ? depth + (viewer ? 0.5 : -0.5) : bx + by, sprite: () => br });
         // Trucks drive in from the service road once the plane stands still, on the side without the bridge.
         const goes = (i: number, a1: number, b1: number, col: RGB, kd: number) => {
@@ -603,7 +578,7 @@ export function zoneThings(z: ZonePlan, kind: ZoneKind, k: number, guests: () =>
         };
         goes(0, m.length * 0.2, 2.6, [214, 74, 60], 1);
         goes(1, m.length * 0.02 - 1, 5.6, [70, 126, 186], 0);
-      } else {
+      } else if (night) {
         const [rx, ry] = rug(g);
         const shirt = g.shirt ?? [90, 130, 190];
         const rg = keep(`r${g.gate}`, () => sprite(rx, ry, 2.6, 1, k, (s) => {

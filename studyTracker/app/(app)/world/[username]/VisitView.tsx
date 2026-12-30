@@ -60,7 +60,7 @@ export default function VisitView({ me, friend, landed }: { me: WorldAirport; fr
           />
         </div>
         <aside className="side col">
-          <ChatBox name={friend.name} messages={chat.messages} typing={chat.typing} studying={status.kind === "studying"} error={chat.error} send={chat.send} />
+          <ChatBox name={friend.name} host={false} messages={chat.messages} typing={chat.typing} studying={status.kind === "studying"} error={chat.error} send={chat.send} />
           <section className="card">
             <h2>{first}&apos;s week</h2>
             <div className="grid2">

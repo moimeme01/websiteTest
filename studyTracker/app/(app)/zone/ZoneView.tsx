@@ -1,7 +1,8 @@
 "use client";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import WorldMap from "@/components/WorldMap";
+import TowerRadio from "@/components/TowerRadio";
 import ZoneCanvas from "@/components/ZoneCanvas";
 import { StartButton } from "@/components/SessionControls";
 import { useTimer } from "@/components/TimerProvider";
@@ -9,20 +10,27 @@ import { useNight } from "@/components/useNight";
 import { takeZoneJob } from "@/components/StartChoice";
 import { api } from "@/lib/client";
 import { ZONE } from "@/lib/zone";
+import { cssAt } from "@/lib/people-colors";
+import type { ZoneChat, ZoneMessage } from "@/lib/zone-chat";
 import type { ZoneMember, ZoneState } from "@/lib/friends-zone";
 import type { WorldAirport } from "@/lib/social";
 import { fmtClock } from "@/lib/time";
 
-const EVERY_MS = 4000;
+const EVERY_MS = 2500;
+/** Planes are in the air: look more often. */
+const SOON_MS = 1500;
+
+/** What somebody said stays over their plane this long. */
+const BUBBLE_MS = 25_000;
 
 /** Under the scene: who is here, and how you know them. */
 function Who({ m, onAsk }: { m: ZoneMember; onAsk: (m: ZoneMember) => Promise<void> }) {
   const [busy, setBusy] = useState(false);
   return (
-    <li>
+    <li style={{ borderLeft: `10px solid ${cssAt(m.gate)}` }}>
       <span>
         <b>{m.me ? "You" : m.name}</b>
-        <span className="lbl">{m.me ? "Your plane" : m.demo ? "Example friend" : m.friend ? "Your friend" : m.via ? `Friend of ${m.via.split(" ")[0]}` : "Friend of a friend"}</span>
+        <span className="lbl">{m.air ? (m.air === "waiting" ? `In the sky, number ${m.line} to land` : m.air === "landing" ? "Landing now" : "On the way") : m.me ? "Your plane" : m.demo ? "Example friend" : m.friend ? "Your friend" : m.via ? `Friend of ${m.via.split(" ")[0]}` : "Friend of a friend"}</span>
       </span>
       {!m.me && !m.friend && (
         <button
@@ -49,24 +57,60 @@ export default function ZoneView({ me, first, landed, start }: { me: WorldAirpor
   const [state, setState] = useState(first);
   const [home, setHome] = useState(false);
   const [error, setError] = useState("");
+  const [chat, setChat] = useState<ZoneMessage[]>([]);
+  const [talking, setTalking] = useState<string[]>([]);
+  const [radio, setRadio] = useState(true);
+  /** The newest message seen while the radio was open. */
+  const [read, setRead] = useState(0);
+  const [chatError, setChatError] = useState("");
   const gone = useRef(false);
   const active = timer.state === "running" || timer.state === "paused";
   const paused = timer.state === "paused";
 
+  // A small screen has no room for both: the radio waits in its button.
+  useEffect(() => {
+    if (window.innerWidth < 900 || window.innerHeight < 620) setRadio(false);
+  }, []);
+
+  const take = useCallback((c: ZoneChat) => {
+    setTalking((old) => (old.join() === c.talking.join() ? old : c.talking));
+    if (c.messages.length) setChat((old) => (c.messages[c.messages.length - 1].id === old[old.length - 1]?.id ? old : [...old.filter((o) => !c.messages.some((m) => m.id === o.id)), ...c.messages].sort((a, b) => a.at - b.at || a.id - b.id).slice(-80)));
+  }, []);
   const call = useCallback(
     async (body: Record<string, boolean>) => {
       try {
-        const s = await api<ZoneState>("/api/zone", "POST", body);
+        const s = await api<ZoneState & { chat: ZoneChat }>("/api/zone", "POST", body);
         if (gone.current) return;
         setError("");
+        take(s.chat);
         if (s.joined) setState(s);
         else router.replace("/world");
       } catch (e) {
         if (!gone.current) setError((e as Error).message);
       }
     },
-    [router],
+    [router, take],
   );
+  const say = async (text: string) => {
+    try {
+      take((await api<{ chat: ZoneChat }>("/api/zone", "POST", { stay: true, text })).chat);
+      setChatError("");
+      return true;
+    } catch (e) {
+      setChatError((e as Error).message);
+      return false;
+    }
+  };
+  const newest = chat[chat.length - 1]?.id ?? 0;
+  useEffect(() => {
+    if (radio) setRead(newest);
+  }, [radio, newest]);
+  /** The last thing each person said, for the bubble over their plane. (Every answer of the server draws this page again.) */
+  const says = useMemo(() => {
+    const now = Date.now();
+    return new Map(chat.filter((m) => now - m.at < BUBBLE_MS).map((m) => [m.username, { id: m.id, text: m.text }]));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [chat, state]);
 
   // Landed: my plane is at its gate from now on, and the session chosen at the start begins.
   const once = useRef(false);
@@ -82,16 +126,17 @@ export default function ZoneView({ me, first, landed, start }: { me: WorldAirpor
   }, [landed, start, act, call]);
 
   // Still here. Also at once when the timer starts or stops, so the others see it.
+  const soonLand = state.members.some((m) => m.air);
   useEffect(() => {
     if (home) return;
     const beat = () => call({ stay: true });
     const soon = setTimeout(beat, 300);
-    const id = setInterval(beat, EVERY_MS);
+    const id = setInterval(beat, soonLand ? SOON_MS : EVERY_MS);
     return () => {
       clearTimeout(soon);
       clearInterval(id);
     };
-  }, [call, home, timer.state, timer.id, timer.job]);
+  }, [call, home, timer.state, timer.id, timer.job, soonLand]);
 
   const flyHome = async () => {
     gone.current = true;
@@ -119,10 +164,13 @@ export default function ZoneView({ me, first, landed, start }: { me: WorldAirpor
       </div>
     );
 
-  const studying = state.members.filter((m) => (m.me ? timer.state === "running" : m.status.kind === "studying")).length;
+  const colorOf = (username: string, gate: number) => cssAt(state.members.find((m) => m.username === username)?.gate ?? gate);
+  const talker = state.members.find((m) => talking.includes(m.username));
+  const unread = chat.filter((m) => !m.mine && m.id > read).length;
+  const studying = state.members.filter((m) => (m.me ? timer.state === "running" : m.arrived && m.status.kind === "studying")).length;
   return (
     <div className={`zone${night ? " night" : ""}`}>
-      {known && <ZoneCanvas state={state} night={night} landed={landed} myStatus={myStatus} />}
+      {known && <ZoneCanvas state={state} night={night} landed={landed} myStatus={myStatus} says={says} />}
       <header className="zone-top">
         <div>
           <h1>{night ? "Campfire" : "Friends' zone"}</h1>
@@ -156,6 +204,25 @@ export default function ZoneView({ me, first, landed, start }: { me: WorldAirpor
           {error}
         </p>
       )}
+      <div className="zone-radio">
+        {radio ? (
+          <TowerRadio
+            label="Chat of the friends' zone"
+            channel="118.4 MHz"
+            lines={chat.map((m) => ({ id: m.id, name: m.mine ? "You" : m.name.split(" ")[0], color: colorOf(m.username, m.gate), text: m.text, at: m.at }))}
+            talking={talker ? { name: talker.name.split(" ")[0], color: cssAt(talker.gate) } : null}
+            empty="Everybody at the zone hears you here. Say hello!"
+            error={chatError}
+            placeholder="Your message"
+            send={say}
+            onClose={() => setRadio(false)}
+          />
+        ) : (
+          <button type="button" className="btn ghost" onClick={() => setRadio(true)}>
+            Tower radio{unread > 0 && <span className="radio-new">{unread}</span>}
+          </button>
+        )}
+      </div>
       <ul className="zone-who" aria-label="People at the zone">
         {state.members.map((m) => (
           <Who key={m.username} m={m} onAsk={ask} />

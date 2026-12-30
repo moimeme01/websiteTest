@@ -7,7 +7,7 @@
  * A–B, A–D and D–C, the four of them share one airport with four gates. Two
  * groups that nobody links never see each other.
  */
-import { db } from "./db";
+import { db, getAppSettings, visibleUser } from "./db";
 import { HttpError, userById, type User } from "./auth";
 import { currentSession, durationMs } from "./data";
 import { statusOf, travelPlane, type GatePlane, type Person, type Status } from "./social";
@@ -22,6 +22,10 @@ export type ZoneMember = Person & {
   gate: number;
   /** False while the plane is still in the air. */
   arrived: boolean;
+  /** In the air: still far away, waiting in the sky, or cleared to land. Null at the gate. */
+  air: "far" | "waiting" | "landing" | null;
+  /** Place in the queue in the sky: 1 lands next (0: not waiting). */
+  line: number;
   plane: GatePlane;
   status: Status;
 };
@@ -35,12 +39,18 @@ export type ZoneState = {
   myGate: number;
 };
 
-type Row = { user_id: number; gate: number; since: number; until: number; arrived: number; session_id: number | null; owner: number | null };
+type Row = { user_id: number; gate: number; since: number; until: number; arrived: number; session_id: number | null; owner: number | null; /** When it asked to land, and when it was allowed to. */ approach: number | null; cleared: number | null };
 
 /** How long a plane stays after its page was closed without a running session. */
 const STAY_MS = 90_000;
 /** The flight to the zone takes about half a minute. */
 const FLIGHT_MS = 90_000;
+/** From the clearance to the gate takes about 20 seconds. After this the next one may land anyway (a page that was closed). */
+const LAND_MS = 40_000;
+/** A waiting page asks again every second or two. */
+const WAIT_MS = 15_000;
+/** Example friends have no page: they reach their gate after this. */
+const DEMO_LAND_MS = 17_000;
 const MIN_GATES = 4;
 export const MAX_GATES = 12;
 
@@ -49,14 +59,37 @@ function present(): Row[] {
   db()
     .prepare("DELETE FROM zone WHERE until < ? AND (session_id IS NULL OR NOT EXISTS (SELECT 1 FROM sessions s WHERE s.id = zone.session_id AND s.end_at IS NULL))")
     .run(Date.now());
-  return db().prepare("SELECT z.* FROM zone z JOIN users u ON u.id = z.user_id WHERE u.disabled = 0 ORDER BY z.since, z.user_id").all() as Row[];
+  const rows = db().prepare(`SELECT z.* FROM zone z JOIN users u ON u.id = z.user_id WHERE u.disabled = 0 AND ${visibleUser()} ORDER BY z.since, z.user_id`).all() as Row[];
+  landDemo(rows);
+  return rows;
+}
+
+/** Those who wait in the sky, the first to land first. */
+const waiting = (rows: Row[]) => rows.filter((r) => !r.arrived && r.approach && !r.cleared).sort((a, b) => a.approach! - b.approach! || a.user_id - b.user_id);
+/** Only one plane lands at a time: is one on its way down to its gate? */
+const runwayBusy = (rows: Row[], now: number) => rows.some((r) => !r.arrived && r.cleared && r.cleared > now - LAND_MS);
+
+/** Example friends in the air land in their turn, like everybody. Changes `rows` too. */
+function landDemo(rows: Row[]) {
+  const now = Date.now();
+  for (const owner of new Set(rows.filter((r) => r.owner && !r.arrived).map((r) => r.owner!))) {
+    for (const r of rows)
+      if (r.owner === owner && !r.arrived && r.cleared && r.cleared < now - DEMO_LAND_MS) {
+        r.arrived = 1;
+        db().prepare("UPDATE zone SET arrived = 1 WHERE user_id = ?").run(r.user_id);
+      }
+    const group = groupOf(owner, rows).rows;
+    const next = waiting(group)[0];
+    if (!next?.owner || runwayBusy(group, now)) continue;
+    next.cleared = now;
+    db().prepare("UPDATE zone SET cleared = ? WHERE user_id = ?").run(now, next.user_id);
+  }
 }
 
 type Group = { rows: Row[]; gate: Map<number, number>; /** Through whom each person was reached. */ via: Map<number, number>; mine: number };
 
 /** Everybody linked to `uid` from friend to friend, each with a gate of their own. */
-function groupOf(uid: number): Group {
-  const rows = present();
+function groupOf(uid: number, rows = present()): Group {
   const real = rows.filter((r) => !r.owner);
   const ids = new Set(real.map((r) => r.user_id).concat(uid));
   const links = db().prepare("SELECT from_id a, to_id b FROM friendships WHERE accepted = 1").all() as { a: number; b: number }[];
@@ -92,9 +125,12 @@ function groupOf(uid: number): Group {
   return { rows: group, gate, via, mine: gate.get(uid) ?? free() };
 }
 
+export const zoneGroup = (uid: number) => groupOf(uid);
+
 export function zoneState(uid: number): ZoneState {
   const { rows, gate, via, mine } = groupOf(uid);
   const pair = db().prepare("SELECT accepted FROM friendships WHERE (from_id = ? AND to_id = ?) OR (from_id = ? AND to_id = ?)");
+  const line = waiting(rows).map((r) => r.user_id);
   const members = rows.flatMap((r): ZoneMember[] => {
     const u = userById(r.user_id);
     if (!u) return [];
@@ -112,6 +148,8 @@ export function zoneState(uid: number): ZoneState {
         asked: !!link && !friend,
         gate: gate.get(u.id)!,
         arrived: !!r.arrived,
+        air: r.arrived ? null : r.cleared ? "landing" : r.approach ? "waiting" : "far",
+        line: line.indexOf(u.id) + 1,
         plane: travelPlane(u.id),
         status: r.owner ? demoStatus(u, r.since) : statusOf(u),
       },
@@ -135,10 +173,30 @@ export function joinZone(me: User, arrived: boolean, stay = false) {
       const now = Date.now();
       const landed = arrived || !!row?.arrived;
       db()
-        .prepare("INSERT INTO zone (user_id, gate, since, until, arrived, session_id) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(user_id) DO UPDATE SET gate = excluded.gate, until = excluded.until, arrived = excluded.arrived, session_id = excluded.session_id")
+        .prepare("INSERT INTO zone (user_id, gate, since, until, arrived, session_id) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(user_id) DO UPDATE SET gate = excluded.gate, until = excluded.until, arrived = excluded.arrived, session_id = excluded.session_id, approach = NULL, cleared = NULL")
         .run(me.id, g.mine, row?.since ?? now, now + (landed ? STAY_MS : FLIGHT_MS), landed ? 1 : 0, landed ? running : null);
       // A plane is only in one place.
       db().prepare("DELETE FROM visits WHERE visitor_id = ?").run(me.id);
+    })
+    .immediate();
+}
+
+/**
+ * My plane is near the zone and asks to land. Whoever asked first lands first,
+ * and the next one only when that plane stands at its gate. The page asks
+ * again until the answer is true.
+ */
+export function askToLand(me: User): boolean {
+  return db()
+    .transaction(() => {
+      const now = Date.now();
+      const { rows } = groupOf(me.id);
+      const row = rows.find((r) => r.user_id === me.id);
+      if (!row || row.arrived || row.cleared) return true;
+      row.approach ??= now;
+      const clear = !runwayBusy(rows, now) && waiting(rows)[0].user_id === me.id;
+      db().prepare("UPDATE zone SET approach = ?, cleared = ?, until = ? WHERE user_id = ?").run(row.approach, clear ? now : null, now + (clear ? LAND_MS : WAIT_MS), me.id);
+      return clear;
     })
     .immediate();
 }
@@ -159,8 +217,9 @@ function demoStatus(u: User, since: number): Status {
   return { kind: "studying", course, color, activity: null, ms: (cur ? durationMs(cur) : 0) + Date.now() - since + (17 + (u.id % 5) * 13) * 60_000, seen: u.last_seen_at };
 }
 
-/** Three example friends study at the zone for half an hour (to try it alone). */
+/** Three example friends fly to the zone together and study there for half an hour (to try it alone). They queue in the sky and land one by one. */
 export function sendDemoGroup(uid: number): string[] {
+  if (getAppSettings().hideExamples) return [];
   const pool = db()
     .prepare("SELECT u.id, u.name FROM users u JOIN friendships f ON (f.from_id = u.id AND f.to_id = @uid) OR (f.to_id = u.id AND f.from_id = @uid) WHERE u.is_demo = 1 AND f.accepted = 1 ORDER BY EXISTS (SELECT 1 FROM sessions s WHERE s.user_id = u.id AND s.end_at IS NULL) DESC, u.id LIMIT 3")
     .all({ uid }) as { id: number; name: string }[];
@@ -170,11 +229,11 @@ export function sendDemoGroup(uid: number): string[] {
       const { rows, gate, mine } = groupOf(uid);
       const taken = new Set([...rows.map((r) => gate.get(r.user_id)!), mine]);
       const now = Date.now();
-      for (const p of pool) {
+      for (const [n, p] of pool.entries()) {
         let g = 0;
         while (taken.has(g)) g++;
         taken.add(g);
-        db().prepare("INSERT OR REPLACE INTO zone (user_id, gate, since, until, arrived, session_id, owner) VALUES (?, ?, ?, ?, 1, NULL, ?)").run(p.id, g, now, now + 30 * 60_000, uid);
+        db().prepare("INSERT OR REPLACE INTO zone (user_id, gate, since, until, arrived, session_id, owner, approach) VALUES (?, ?, ?, ?, 0, NULL, ?, ?)").run(p.id, g, now, now + 30 * 60_000, uid, now + n);
         db().prepare("DELETE FROM visits WHERE visitor_id = ?").run(p.id);
       }
     })

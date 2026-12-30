@@ -3,7 +3,7 @@
  *
  * Every airport of the world view lies on one big plane, in island units. The
  * path goes: push-back → taxi (around the buildings) → runway → take-off →
- * cruise → landing → taxi → in front of the stand next to your friend's
+ * cruise, with real turns → landing → taxi → in front of the stand next to your friend's
  * plane. It is then sampled once with smooth speeds, so the drawing code only
  * has to ask "where is the plane at second t". Pure code, no drawing.
  */
@@ -159,6 +159,52 @@ export type ZoneEnd = { touch: P2; roll: P2[]; taxi: P2[] };
 /** The start of a trip there: pushed back to the ring, the taxi route, the runway (towards -x), and where the nose points at the gate. */
 export type ZoneStart = { push: P2[]; taxi: P2[]; roll: P2[]; heading: number };
 
+/** In the air: radius of the turns, and the straight parts after take-off and before landing. */
+const TURN_R = 62;
+const CLIMB = 30;
+const FINAL = 45;
+
+/**
+ * The shortest way from one point and direction to another with turns of radius
+ * `r` (turn, straight, turn). A plane can only fly forwards: when the landing
+ * runway lies behind it, it goes around instead of flying backwards.
+ */
+export function turnsBetween(a: P2, ha: number, b: P2, hb: number, r: number): P2[] {
+  const full = Math.PI * 2;
+  const mod = (x: number) => ((x % full) + full) % full;
+  let best: { len: number; pts: P2[] } | null = null;
+  for (const s of [1, -1])
+    for (const e of [1, -1]) {
+      // Middles of the first and last circle. s, e: 1 turns one way, -1 the other.
+      const c: P2 = [a[0] - Math.sin(ha) * r * s, a[1] + Math.cos(ha) * r * s];
+      const d: P2 = [b[0] - Math.sin(hb) * r * e, b[1] + Math.cos(hb) * r * e];
+      const gap = dist(c, d);
+      const dirCD = Math.atan2(d[1] - c[1], d[0] - c[0]);
+      let h: number;
+      if (s === e) h = gap < 1e-6 ? ha : dirCD;
+      else {
+        if (gap < 2 * r) continue;
+        h = dirCD + s * Math.asin((2 * r) / gap);
+      }
+      const t1 = mod(s * (h - ha));
+      const t2 = mod(e * (hb - h));
+      // Rounding must not add a full circle.
+      const [q1, q2] = [t1, t2].map((q) => (q > full - 1e-6 ? 0 : q));
+      const straight = s === e ? gap : Math.sqrt(Math.max(0, gap * gap - 4 * r * r));
+      const len = (q1 + q2) * r + straight;
+      if (best && len >= best.len) continue;
+      const bow = (m: P2, from: number, by: number, w: number): P2[] => {
+        const n = Math.max(1, Math.ceil((by * r) / 1.5));
+        return Array.from({ length: n + 1 }, (_, i) => {
+          const at = from + (w * by * i) / n;
+          return [m[0] + Math.sin(at) * r * w, m[1] - Math.cos(at) * r * w] as P2;
+        });
+      };
+      best = { len, pts: [...bow(c, ha, q1, s), ...bow(d, h, q2, e)] };
+    }
+  return best!.pts;
+}
+
 /** Plan the whole trip. `gateKey`: your week's gate on `from`; `length`, `wing`: of your plane (nose to tail, middle to wing tip), in island units. */
 export function planFlight(from: PlacedGeo | ZoneStart, to: PlacedGeo | ZoneEnd, gateKey: string, { length, wing }: { length: number; wing: number }, parkAt: { x: number; y: number; ang: number }): Flight {
   const pts: Pt[] = [];
@@ -201,27 +247,21 @@ export function planFlight(from: PlacedGeo | ZoneStart, to: PlacedGeo | ZoneEnd,
     heading0 = wrap(gate.ang + Math.PI);
   }
 
-  // 4. In the air: a curve from one runway to the other. Landing goes the other
-  //    way along the runway, to stop near the taxiway.
+  // 4. In the air, from one runway to the other. Landing is always towards -x,
+  //    to stop near the taxiway.
   const zone = "touch" in to ? to : null;
   const touch: P2 = "touch" in to ? to.touch : [to.geo.runway.x1 - 8 + to.x, to.geo.runway.y + to.y];
-  const far = Math.max(70, dist(off, touch));
-  const bend = Math.min(260, 70 + far * 0.45);
-  const N = Math.round(far * 1.3);
-  const cruise = Math.max(80, far / 2.6);
-  const height = Math.min(46, 22 + far * 0.06);
-  for (let i = 1; i <= N; i++) {
-    const t = i / N;
-    const u = 1 - t;
-    const bez = (p0: number, p1: number, p2: number, p3: number) => u * u * u * p0 + 3 * u * u * t * p1 + 3 * u * t * t * p2 + t * t * t * p3;
-    pts.push({
-      x: bez(off[0], off[0] + bend * dir, touch[0] + bend, touch[0]),
-      y: bez(off[1], off[1], touch[1], touch[1]),
-      lift: height * smooth(Math.min(1, t / 0.34)) * smooth(Math.min(1, (1 - t) / 0.36)),
-      v: t < 0.9 ? cruise : 85,
-      phase: "air",
-    });
-  }
+  // Straight out after take-off and straight in before landing, with turns wide enough for a plane in between.
+  const out1: P2 = [off[0] + CLIMB * dir, off[1]];
+  const final: P2 = [touch[0] + FINAL, touch[1]];
+  const air = resample([off, ...turnsBetween(out1, dir > 0 ? 0 : Math.PI, final, Math.PI, TURN_R), touch], 1).slice(1);
+  const far = air.length;
+  const cruise = Math.max(80, Math.min(135, far / 5));
+  const height = Math.min(46, 22 + far * 0.05);
+  air.forEach(([x, y], i) => {
+    const t = (i + 1) / far;
+    pts.push({ x, y, lift: height * smooth(Math.min(1, t / 0.34)) * smooth(Math.min(1, (1 - t) / 0.36)), v: t < 0.9 ? cruise : 85, phase: "air" });
+  });
 
   // 5. Landing roll, then taxi to the point in front of the stand.
   if (zone) {
@@ -313,4 +353,42 @@ export function planZoneMove(way: { arrive: ZoneEnd } | { leave: ZoneStart }): F
   add(roll, "roll", 95);
   add([end, [end[0] - AIR, end[1]]], "air", 95, (e) => 40 * smooth(e));
   return drive(pts, heading, 0.5, 95);
+}
+
+/* ---------- The queue in the sky ---------- */
+
+/** The circle where planes wait until the runway is free, flown towards bigger angles. */
+export type Hold = { x: number; y: number; r: number };
+/** Heights between two waiting planes, and of the lowest one. */
+export const HOLD_LIFT = 26;
+export const HOLD_STEP = 9;
+/** Units per second on the circle. */
+export const HOLD_V = 62;
+
+export const holdPose = (h: Hold, angle: number, lift: number): FlightPose => ({ x: h.x + Math.cos(angle) * h.r, y: h.y + Math.sin(angle) * h.r, lift, heading: wrap(angle + Math.PI / 2), phase: "air" });
+
+/** From anywhere in the air onto the circle. `angle`: where on the circle the flight ends. */
+export function planToHold(from: FlightPose, h: Hold, lift: number, v = 85): { flight: Flight; angle: number } {
+  let best: { pts: P2[]; angle: number; len: number } | null = null;
+  for (let i = 0; i < 24; i++) {
+    const angle = (i / 24) * Math.PI * 2;
+    const p = holdPose(h, angle, lift);
+    const pts = resample(turnsBetween([from.x, from.y], from.heading, [p.x, p.y], p.heading, h.r), 1);
+    // The shortest way, but long enough to change height gently.
+    const len = pts.length + Math.max(0, Math.abs(lift - from.lift) * 2.5 - pts.length) * 4;
+    if (!best || len < best.len) best = { pts, angle, len };
+  }
+  const n = best!.pts.length;
+  const pts = best!.pts.map(([x, y], i): Pt => ({ x, y, lift: from.lift + (lift - from.lift) * smooth(n < 2 ? 1 : i / (n - 1)), v, phase: "air" }));
+  return { flight: drive(pts, from.heading, v, HOLD_V), angle: best!.angle };
+}
+
+/** Cleared to land: off the circle, onto the final approach, down, and to the gate. */
+export function planFromHold(from: FlightPose, end: ZoneEnd, r: number, v0 = HOLD_V): Flight {
+  const final: P2 = [end.touch[0] + r * (FINAL / TURN_R) * 1.4, end.touch[1]];
+  const air = resample([...turnsBetween([from.x, from.y], from.heading, final, Math.PI, r), end.touch], 1);
+  const pts: Pt[] = air.map(([x, y], i) => ({ x, y, lift: from.lift * smooth(1 - i / (air.length - 1)), v: 95, phase: "air" }));
+  for (const [x, y] of resample(end.roll, 1).slice(1)) pts.push({ x, y, lift: 0, v: 60, phase: "landed" });
+  for (const [x, y] of resample(end.taxi, 1).slice(1)) pts.push({ x, y, lift: 0, v: 34, phase: "arrive" });
+  return drive(pts, from.heading, v0);
 }

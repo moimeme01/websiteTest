@@ -251,7 +251,7 @@ export default function DashboardGate({ user, baseMs, classes, weekKey, weekStar
               {away ? "Show the visit" : "Hide"}
             </button>
           </div>
-          {duo && <ChatBox name={visitor.name} messages={chat.messages} typing={chat.typing} studying={(chat.status ?? visitor.status).kind === "studying"} error={chat.error} send={chat.send} />}
+          {duo && <ChatBox name={visitor.name} host messages={chat.messages} typing={chat.typing} studying={(chat.status ?? visitor.status).kind === "studying"} error={chat.error} send={chat.send} />}
         </div>
       )}
       <div className="build-meter">
