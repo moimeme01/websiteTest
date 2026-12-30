@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { BASE_PATH } from "@/config/base-path";
 import type { SchoolYear, Settings } from "@/lib/data";
 import { api } from "@/lib/client";
+import Session from "./Session";
 import Account, { type AccountInfo } from "./Account";
 import PlaneThumb from "@/components/PlaneThumb";
 import { HOLIDAY_MODELS, PLANE_MODELS, WAR_MODELS, type PlaneModel } from "@/config/plane-models";
@@ -19,7 +20,7 @@ type Props = {
   weekEnded: boolean;
 };
 
-const TABS = ["Profile", "Account", "Airport", "Hangar", "Data"] as const;
+const TABS = ["Profile", "Account", "Session", "Airport", "Hangar", "Data"] as const;
 
 export default function SettingsView({ account, settings, classes, terminalNames, weekEnded }: Props) {
   const [tab, setTab] = useState<(typeof TABS)[number]>("Profile");
@@ -39,6 +40,7 @@ export default function SettingsView({ account, settings, classes, terminalNames
       </div>
       {tab === "Profile" && <Profile settings={settings} />}
       {tab === "Account" && <Account account={account} settings={settings} />}
+      {tab === "Session" && <Session settings={settings} />}
       {tab === "Airport" && <Airport settings={settings} classes={classes} terminalNames={terminalNames} weekEnded={weekEnded} />}
       {tab === "Hangar" && <Hangar classes={classes} blocus={warPeriods(settings)} />}
       {tab === "Data" && <Data />}

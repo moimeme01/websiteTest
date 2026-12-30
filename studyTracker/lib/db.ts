@@ -150,6 +150,20 @@ function migrate(db: Database.Database) {
         PRIMARY KEY (user_id, message_id)
       ) WITHOUT ROWID;
       CREATE INDEX IF NOT EXISTS idx_zone_heard_message ON zone_heard(message_id);
+      CREATE TABLE IF NOT EXISTS voice_messages (   -- the sound is a file in data/voice/, see lib/voice.ts
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        from_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        gate INTEGER NOT NULL,
+        ms INTEGER NOT NULL,         -- its length
+        peaks TEXT NOT NULL,         -- its shape, for the drawing
+        at INTEGER NOT NULL          -- erased one day later
+      );
+      CREATE TABLE IF NOT EXISTS voice_heard (      -- who was there when it was sent, and may play it
+        voice_id INTEGER NOT NULL REFERENCES voice_messages(id) ON DELETE CASCADE,
+        user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        PRIMARY KEY (user_id, voice_id)
+      ) WITHOUT ROWID;
+      CREATE INDEX IF NOT EXISTS idx_voice_heard_voice ON voice_heard(voice_id);
       CREATE TABLE IF NOT EXISTS app_settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS events (
         id INTEGER PRIMARY KEY AUTOINCREMENT,

@@ -29,6 +29,8 @@ type FlyDir = "in" | "out";
 type Ctx = {
   timer: TimerState;
   elapsed: number;
+  /** The timer said `ms` at the moment `at`: for a clock that counts by itself. */
+  base: { ms: number; at: number };
   /** My session as my friends see it on my plane, or null without one. */
   myStatus: Status | null;
   busy: boolean;
@@ -287,6 +289,8 @@ export default function TimerProvider({ user, options, children }: { user: strin
 
   const act = useCallback(
     async (action: Action, agoMs = 0, chosen: Job | null = null) => {
+      // Still inside the click: the widget may open its window now, and not later.
+      if (action === "start" || action === "resume") window.dispatchEvent(new Event("airport:run"));
       const job = cleanJob(chosen);
       const at = Date.now() - agoMs;
       const { timer: t, base: b } = latest.current;
@@ -322,7 +326,7 @@ export default function TimerProvider({ user, options, children }: { user: strin
     () => (timer.state === "running" || timer.state === "paused" ? { kind: timer.state === "running" ? "studying" : "break", course: timer.job?.course?.name ?? null, color: timer.job?.course?.color ?? null, activity: timer.job?.activity?.name ?? null, ms: base.ms + (timer.state === "running" ? Math.max(0, Date.now() - base.at) : 0), seen: null } : null),
     [timer.state, timer.job, base],
   );
-  const value = useMemo(() => ({ timer, elapsed, myStatus, busy, online, waiting, act, options, reload, fly, flying }), [timer, elapsed, myStatus, busy, online, waiting, act, options, reload, fly, flying]);
+  const value = useMemo(() => ({ timer, elapsed, base, myStatus, busy, online, waiting, act, options, reload, fly, flying }), [timer, elapsed, base, myStatus, busy, online, waiting, act, options, reload, fly, flying]);
   return (
     <TimerCtx.Provider value={value}>
       {children}

@@ -7,6 +7,9 @@ import StartChoice, { keepZoneJob } from "./StartChoice";
 import { useSocial } from "./SocialProvider";
 import { api } from "@/lib/client";
 import { fmtClock } from "@/lib/time";
+import { AirportSign } from "./StatusTag";
+import { useJourney } from "./JourneyProvider";
+import { ShowWidget } from "./TimerWidget";
 import type { Job } from "@/lib/job";
 
 export function PlayIcon() {
@@ -87,6 +90,7 @@ function FullViewButton() {
 export default function SessionControls({ showFocus = true }: { showFocus?: boolean }) {
   const { timer, elapsed, busy, act } = useTimer();
   const { inZone } = useSocial();
+  const { reached } = useJourney();
   if (timer.state === "idle" || timer.state === "stopped") {
     // My plane can be at the friends' zone without a session: the way back stays.
     if (!inZone || !showFocus) return <StartButton />;
@@ -103,7 +107,9 @@ export default function SessionControls({ showFocus = true }: { showFocus?: bool
       <span className={`timer${paused ? " paused" : ""}`} role="timer" aria-label={paused ? "Session paused" : "Session running"}>
         <span className="live" />
         {fmtClock(elapsed)}
+        <AirportSign reached={reached} />
       </span>
+      <ShowWidget />
       <button type="button" className="btn ghost" onClick={() => act(paused ? "resume" : "pause")} disabled={busy}>
         {paused ? "Resume" : "Pause"}
       </button>

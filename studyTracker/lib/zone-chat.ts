@@ -9,13 +9,14 @@ import { HttpError, type User } from "./auth";
 import { KEEP_MESSAGES_MS } from "./social";
 import { zoneGroup } from "./friends-zone";
 import { demoLine } from "./demo";
+import { voicesFor, type VoiceMessage } from "./voice";
 
 export type ZoneMessage = { id: number; username: string; name: string; mine: boolean; /** Their gate at that time: it gives the colour. */ gate: number; text: string; at: number };
-export type ZoneChat = { messages: ZoneMessage[]; /** An example friend is about to answer. */ talking: string[] };
+export type ZoneChat = { messages: ZoneMessage[]; /** An example friend is about to answer. */ talking: string[]; /** Voice messages of the last day that I may play. */ voices: VoiceMessage[] };
 
 export function zoneChat(me: User): ZoneChat {
   const row = zoneGroup(me.id).rows.find((r) => r.user_id === me.id);
-  if (!row) return { messages: [], talking: [] };
+  if (!row) return { messages: [], talking: [], voices: [] };
   const now = Date.now();
   const all = db()
     .prepare(`SELECT m.id, m.from_id, m.gate, m.text, m.at, u.username, u.name FROM zone_messages m JOIN zone_heard h ON h.message_id = m.id AND h.user_id = ? JOIN users u ON u.id = m.from_id WHERE m.at >= ? AND ${visibleUser()} ORDER BY m.at DESC, m.id DESC LIMIT 60`)
@@ -23,6 +24,7 @@ export function zoneChat(me: User): ZoneChat {
   return {
     messages: all.filter((m) => m.at <= now).reverse().map((m) => ({ id: m.id, username: m.username, name: m.name, mine: m.from_id === me.id, gate: m.gate, text: m.text, at: m.at })),
     talking: [...new Set(all.filter((m) => m.at > now).map((m) => m.username))],
+    voices: voicesFor(me.id),
   };
 }
 

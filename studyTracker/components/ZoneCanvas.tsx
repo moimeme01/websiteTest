@@ -8,7 +8,8 @@ import { ZONE_K, beamOf, landingLight, movingPlanes, nightLights } from "@/lib/z
 import { ZoneTraffic } from "@/lib/zone-traffic";
 import { HOLD_LIFT, HOLD_STEP } from "@/lib/flight";
 import { cssAt } from "@/lib/people-colors";
-import { LiveTimer } from "./StatusTag";
+import { AirportSign, LiveTimer, useArrival } from "./StatusTag";
+import { Wave } from "./VoiceProvider";
 
 /** Seconds of the camera from your gate to the whole zone after landing. */
 const ZOOM_S = 2.6;
@@ -21,8 +22,12 @@ const hashN = (n: number) => {
   return x - Math.floor(x);
 };
 
+/** Somebody's voice right now: a message that plays, or my own recording. */
+export type Speaks = { username: string; peaks: string; part: number; live?: boolean };
+
 /** What is written over a plane. */
-function Plate({ m, status, says }: { m: ZoneMember; status: Status; says?: { id: number; text: string } }) {
+function Plate({ m, status, says, speaks }: { m: ZoneMember; status: Status; says?: { id: number; text: string }; speaks: Speaks | null }) {
+  const arrival = useArrival(status.reached, m.arrived && (status.kind === "studying" || status.kind === "break"));
   if (m.air === "waiting")
     return (
       <span className="plate">
@@ -33,6 +38,18 @@ function Plate({ m, status, says }: { m: ZoneMember; status: Status; says?: { id
   const active = status.kind === "studying" || status.kind === "break";
   return (
     <>
+      {speaks && (
+        <span className={`speaks${speaks.live ? " live" : ""}`}>
+          {speaks.live && "●"}
+          <Wave peaks={speaks.peaks} part={speaks.part} />
+        </span>
+      )}
+      {arrival && (
+        <span className="bubble landed" style={{ borderColor: cssAt(m.gate) }}>
+          <AirportSign reached={arrival} />
+          {m.me ? "You've" : "I've"} just reached {arrival.city}!
+        </span>
+      )}
       {says && (
         <span key={says.id} className="bubble" style={{ borderColor: cssAt(m.gate) }}>
           {says.text}
@@ -46,6 +63,7 @@ function Plate({ m, status, says }: { m: ZoneMember; status: Status; says?: { id
       <span className="plate">
         <b style={{ background: cssAt(m.gate) }}>{m.me ? "You" : m.name.split(" ")[0]}</b>
         <span className={`st ${status.kind}`}>{active ? <>{status.kind === "break" && "Break · "}<LiveTimer status={status} /></> : m.me ? "Ready" : "Not studying"}</span>
+        {active && <AirportSign reached={status.reached} />}
       </span>
     </>
   );
@@ -55,7 +73,7 @@ function Plate({ m, status, says }: { m: ZoneMember; status: Status; says?: { id
  * The friends' zone, live: planes land, leave, and stand at their gates, with
  * the name, course and timer of their owner. `landed`: you arrive just now.
  */
-export default function ZoneCanvas({ state, night, landed, myStatus, says }: { /** What each person said last, by username. */ says: Map<string, { id: number; text: string }>; state: ZoneState; night: boolean; landed: boolean; myStatus: Status | null }) {
+export default function ZoneCanvas({ state, night, landed, myStatus, says, speaks }: { speaks: Speaks | null; /** What each person said last, by username. */ says: Map<string, { id: number; text: string }>; state: ZoneState; night: boolean; landed: boolean; myStatus: Status | null }) {
   const box = useRef<HTMLDivElement>(null);
   const ref = useRef<HTMLCanvasElement>(null);
   const plates = useRef(new Map<string, HTMLDivElement>());
@@ -251,7 +269,7 @@ export default function ZoneCanvas({ state, night, landed, myStatus, says }: { /
             else plates.current.delete(m.username);
           }}
         >
-          <Plate m={m} says={says.get(m.username)} status={m.me ? (myStatus ?? { ...m.status, kind: "online" }) : m.status} />
+          <Plate m={m} says={says.get(m.username)} speaks={speaks?.username === m.username ? speaks : null} status={m.me ? (myStatus ?? { ...m.status, kind: "online" }) : m.status} />
         </div>
       ))}
     </div>

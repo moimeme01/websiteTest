@@ -6,13 +6,15 @@
  */
 import { db, getAppSettings, nowIso, visibleUser } from "./db";
 import { HttpError, userById, userByName, type User } from "./auth";
-import { currentSession, durationMs, getSettings, jobOf, planeClasses } from "./data";
+import { currentSession, durationMs, getSettings, jobOf, journeyOf, planeClasses } from "./data";
+import { reachedAfter, type Reached } from "./journey";
 import { getYear, type AirportWeek, type AirportYear } from "./airport";
 import { toIsoModel } from "./model";
 import { demoReply, refreshDemo } from "./demo";
 import { dayKey, startOfDay, weekStart } from "./time";
 import type { IsoModel } from "./iso";
 import type { WarTag } from "./war";
+import { voicesFor, type VoiceMessage } from "./voice";
 import { inZone, keepAtZone, leaveZone } from "./friends-zone";
 
 /** Someone's plane of the week, ready for the gate scene. */
@@ -32,7 +34,7 @@ export type GatePlane = {
   hoursMs: number;
 };
 
-export type Status = { kind: "studying" | "break" | "online" | "away"; course: string | null; /** Colour of the course. */ color: string | null; activity: string | null; /** Time on their timer right now. */ ms: number | null; seen: string | null };
+export type Status = { kind: "studying" | "break" | "online" | "away"; course: string | null; /** Colour of the course. */ color: string | null; activity: string | null; /** Time on their timer right now. */ ms: number | null; seen: string | null; /** The last airport of their journey. */ reached?: Reached | null };
 
 export type Person = { username: string; name: string; demo: boolean };
 
@@ -56,7 +58,8 @@ export function statusOf(u: User): Status {
   const cur = currentSession(u.id);
   if (cur && !cur.end_at && s.shareStudying) {
     const job = s.shareCourse ? jobOf(cur) : null;
-    return { kind: cur.paused_at ? "break" : "studying", course: job?.course?.name ?? null, color: job?.course?.color ?? null, activity: job?.activity?.name ?? null, ms: durationMs(cur), seen: u.last_seen_at };
+    const plan = journeyOf(s);
+    return { kind: cur.paused_at ? "break" : "studying", course: job?.course?.name ?? null, color: job?.course?.color ?? null, activity: job?.activity?.name ?? null, ms: durationMs(cur), seen: u.last_seen_at, reached: plan && reachedAfter(plan, cur.id, durationMs(cur)) };
   }
   const online = !!u.last_seen_at && Date.now() - Date.parse(u.last_seen_at) < ONLINE_MS;
   return { kind: online ? "online" : "away", course: null, color: null, activity: null, ms: null, seen: u.last_seen_at };
@@ -311,11 +314,11 @@ export function studyStarts(uid: number): StudyStart[] {
 }
 
 /** What every page checks now and then: requests, planes parked at my gate, planes on their way to it, and friends who study. */
-export function pulse(uid: number): { /** Friends with an account, example ones included. */ friends: number; /** My plane is at the friends' zone. */ inZone: boolean; requests: number; visitors: Visitor[]; incoming: Person[]; studying: StudyStart[] } {
+export function pulse(uid: number): { /** Friends with an account, example ones included. */ friends: number; /** My plane is at the friends' zone. */ inZone: boolean; /** Voice messages sent there, while my plane is there. */ voices: VoiceMessage[]; requests: number; visitors: Visitor[]; incoming: Person[]; studying: StudyStart[] } {
   const n = (db().prepare("SELECT COUNT(*) n FROM friendships f JOIN users u ON u.id = f.from_id WHERE f.to_id = ? AND f.accepted = 0 AND u.disabled = 0").get(uid) as { n: number }).n;
   const incoming = guestsOf(uid, false).map((u) => ({ username: u.username, name: u.name, demo: !!u.is_demo }));
   const friends = (db().prepare(`SELECT COUNT(*) n FROM friendships f JOIN users u ON u.id = CASE WHEN f.from_id = @uid THEN f.to_id ELSE f.from_id END WHERE f.accepted = 1 AND (f.from_id = @uid OR f.to_id = @uid) AND u.disabled = 0 AND ${visibleUser()}`).get({ uid }) as { n: number }).n;
   const zone = inZone(uid);
   if (zone) keepAtZone(uid);
-  return { friends, inZone: zone, requests: n, incoming, studying: studyStarts(uid), visitors: visitorsOf(uid).map((u) => ({ username: u.username, name: u.name, demo: !!u.is_demo, plane: travelPlane(u.id), status: statusOf(u) })) };
+  return { friends, inZone: zone, voices: zone ? voicesFor(uid) : [], requests: n, incoming, studying: studyStarts(uid), visitors: visitorsOf(uid).map((u) => ({ username: u.username, name: u.name, demo: !!u.is_demo, plane: travelPlane(u.id), status: statusOf(u) })) };
 }

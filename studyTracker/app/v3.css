@@ -483,3 +483,70 @@ body:has(.world.flying) .started-spot, body:has(.zone) .started-spot { display: 
 .gate.holiday { border-style: dashed; }
 .holiday-planes { gap: 12px; margin-bottom: 14px; }
 .holiday-planes .hangar-slot { width: 190px; margin: 0; }
+
+/* 4.3: voice messages */
+.wave { display: inline-flex; align-items: center; gap: 2px; height: 18px; }
+.wave i { flex: none; width: 3px; min-height: 2px; border-radius: 1px; background: #6b707d; }
+.wave i.on { background: #ffc64a; }
+.wave.live i, .speaks.live .wave i { background: #ff7a6b; }
+.radio-voice { display: flex; align-items: center; gap: 9px; }
+.radio-voice > button { flex: none; width: 34px; height: 34px; display: inline-flex; align-items: center; justify-content: center; border: 2px solid #0f1116; border-radius: 50%; background: #ffc64a; color: #1c1c1e; cursor: pointer; }
+.radio-voice > button:hover { filter: brightness(1.12); }
+.radio-voice small { color: #b9bdc6; font-size: 12px; }
+.radio-voice .wave { display: flex; margin-top: 4px; }
+.mic { flex: none; width: 44px; height: 44px; display: inline-flex; align-items: center; justify-content: center; border: 3px solid #0f1116; border-radius: 50%; background: #c8372d; color: #fff; cursor: pointer; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+.mic:hover { filter: brightness(1.12); }
+.mic:disabled { opacity: .5; }
+.mic:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+.talk { display: flex; align-items: center; gap: 12px; }
+.talk.on .mic { box-shadow: 0 0 0 5px rgba(255, 90, 70, .4), 0 0 0 10px rgba(255, 90, 70, .18); }
+.talk-time { flex: none; min-width: 58px; color: #ff7a6b; font: 700 15px var(--mono); }
+.talk .wave.live { flex: 1; min-width: 0; height: 30px; overflow: hidden; }
+.talk-drop { flex: none; width: 32px; height: 32px; margin-left: auto; border: 2px solid #4a4f5c; border-radius: 6px; background: none; color: #fff; cursor: pointer; }
+/* While you talk, the recording takes the place of the text field. */
+.radio form:has(.talk:not(.off)) > .in, .radio form:has(.talk:not(.off)) > .btn { display: none; }
+.radio form .talk:not(.off) { flex: 1; min-width: 0; }
+.speaks { display: flex; align-items: center; gap: 5px; padding: 3px 8px; background: #fff; border: 2px solid var(--ink); border-radius: 7px; color: #c8372d; font-size: 10px; line-height: 1; }
+.speaks .wave { height: 16px; }
+.speaks .wave i { background: #d5cfc5; }
+.speaks .wave i.on { background: var(--accent); }
+.speaks.live .wave i { background: #c8372d; }
+.voice-ask { padding: 11px 12px; background: #0f1116; border: 2px solid #4a4f5c; border-radius: 8px; color: #f4f1e8; font: 600 13px/1.45 var(--mono); }
+.voice-ask p { margin: 0 0 10px; }
+.voice-ask p b { margin-right: 7px; padding: 1px 7px; border-radius: 3px; color: #1c1c1e; text-transform: uppercase; }
+.voice-ask p span { display: block; margin-top: 3px; color: #b9bdc6; font-weight: 500; }
+.voice-ask .row { gap: 8px; }
+.voice-ask .btn.yes { background: #ffc64a; border-color: #ffc64a; color: #1c1c1e; }
+.voice-ask .btn.ghost { background: #fff; color: var(--ink); }
+.voice-float { position: fixed; z-index: 60; left: 20px; bottom: 20px; width: min(360px, calc(100vw - 40px)); }
+.voice-float .voice-ask { border: 3px solid #0f1116; background: #23262e; box-shadow: 5px 5px 0 rgba(0, 0, 0, .3); }
+body:has(.zone) .voice-float { bottom: 100px; }
+
+/* 4.3: the airport journey */
+.reached { display: inline-block; padding: 0 5px; border: 2px solid var(--ink); border-radius: 3px; background: #ffc845; color: #1c1c1e; font: 700 .8em/1.35 var(--mono); letter-spacing: .02em; text-decoration: none; vertical-align: middle; animation: sign-in .5s steps(4); }
+@keyframes sign-in { from { transform: scaleY(0); } }
+.st .reached { margin-left: 5px; border-width: 1px; font-size: 10px; }
+.plate > .reached { border: 0; border-left: 2px solid var(--ink); border-radius: 0; padding: 2px 6px; font-size: 13px; line-height: inherit; }
+.focus-clock .reached, .zone-clock .reached { margin-left: 14px; font-size: .42em; letter-spacing: 0; color: #1c1c1e; }
+.timer .reached { font-size: 14px; }
+.bubble.landed { display: flex; align-items: center; gap: 7px; }
+.bubble.landed .reached { flex: none; }
+.arrival { position: absolute; z-index: 3; top: 104px; left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: 10px; margin: 0; padding: 9px 16px; background: #fff; color: var(--ink); border: 2px solid var(--ink); border-radius: 8px; box-shadow: 4px 4px 0 var(--ink); font: 700 15px var(--mono); max-width: calc(100vw - 32px); }
+.arrival .reached { font-size: 17px; }
+.picker { display: flex; flex-direction: column; gap: 10px; font-weight: 400; }
+.picker-map { position: relative; border: 2px solid var(--ink); border-radius: 6px; overflow: hidden; background: #5cb2c4; }
+.picker-map canvas { display: block; }
+.picker-note { position: absolute; left: 10px; bottom: 10px; padding: 4px 9px; background: #fff; border: 2px solid var(--ink); border-radius: 4px; font: 700 13px var(--mono); pointer-events: none; }
+.picker-list { max-height: 148px; overflow-y: auto; }
+.pill.big-pill { min-height: 36px; padding: 5px 15px; font-size: 14px; font-weight: 600; }
+.trip { display: flex; flex-wrap: wrap; gap: 8px 18px; margin: 4px 0 0; padding: 0; list-style: none; font-weight: 400; font-size: 14px; }
+.trip .reached { margin-right: 4px; font-size: 13px; animation: none; }
+
+/* 4.3: the timer widget */
+/* Safari only floats a video that is on the page. */
+.widget-video { position: fixed; right: 0; bottom: 0; width: 2px; height: 2px; opacity: .01; pointer-events: none; }
+@media (max-width: 760px) { .focus-clock .reached, .zone-clock .reached { margin-left: 8px; } .arrival { top: 150px; } }
+@media (prefers-reduced-motion: reduce) { .reached { animation: none; } }
+
+/* Six tabs in Settings: on a phone they go on two lines. */
+@media (max-width: 600px) { .tabs { grid-auto-flow: row; grid-template-columns: repeat(3, minmax(0, 1fr)); } }

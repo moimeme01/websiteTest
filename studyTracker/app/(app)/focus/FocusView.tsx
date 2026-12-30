@@ -12,6 +12,9 @@ import type { BuildClass } from "@/lib/build";
 import type { WarTag } from "@/lib/war";
 import { getModel, PART_NAMES } from "@/lib/iso";
 import { Pieces } from "@/components/Motion";
+import { AirportSign, useArrival } from "@/components/StatusTag";
+import { useJourney } from "@/components/JourneyProvider";
+import { ShowWidget } from "@/components/TimerWidget";
 import { fmtClock, fmtDuration } from "@/lib/time";
 
 type Props = {
@@ -37,6 +40,8 @@ export default function FocusView({ baseMs, classes, weekKey, weekStartIso, stat
   const { totalMs, progress: p } = useLiveBuild(baseMs, classes, weekKey, weekStartIso, !!war);
   const active = timer.state === "running" || timer.state === "paused";
   const paused = timer.state === "paused";
+  const { reached } = useJourney();
+  const arrival = useArrival(reached, active);
   const [sky, setSky] = useState("day");
   const [pass, setPass] = useState(false);
   const job = active ? (timer.job ?? null) : null;
@@ -84,6 +89,7 @@ export default function FocusView({ baseMs, classes, weekKey, weekStartIso, stat
         </div>
         <div className={`focus-clock${active && !paused ? " ticking" : ""}`} role="timer" aria-label={paused ? "Session paused" : "Session time"}>
           {fmtClock(active ? elapsed : 0)}
+          <AirportSign reached={reached} />
         </div>
         <div className="row wrap focus-actions">
           {active ? (
@@ -98,11 +104,19 @@ export default function FocusView({ baseMs, classes, weekKey, weekStartIso, stat
           ) : (
             <StartButton here />
           )}
+          <ShowWidget />
           <button type="button" className="btn ghost sm" onClick={() => fly("out", "/")}>
             Dashboard <span className="lbl">Esc</span>
           </button>
         </div>
       </header>
+
+      {arrival && (
+        <p className="arrival" role="status">
+          <AirportSign reached={arrival} />
+          You&apos;ve just reached {arrival.city}
+        </p>
+      )}
 
       <main className="focus-stage">
         <div className="focus-scene">

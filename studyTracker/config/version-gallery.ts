@@ -55,6 +55,42 @@ const one = (name: string) => [{ name }];
 
 export const VERSIONS: Version[] = [
   {
+    version: "4.3",
+    previous: "4.2",
+    title: "Your voice, a journey and a small timer",
+    features: [
+      {
+        title: "Voice messages at the campfire",
+        tab: "Voice",
+        text: "Hold the microphone of the Tower radio and talk, for up to 20 seconds. Everybody at the campfire or the terminal hears you like on a real radio, and a small wave shows over your plane. Messages stay on the server of this site and are erased after 24 hours. You choose if you want to send and to hear them.",
+        examples: one("voice"),
+        missing: "You could only write on the radio.",
+        href: { label: "Switch it on", to: "/settings?tab=Session" },
+      },
+      {
+        title: "Fly from a real airport while you study",
+        tab: "Journey",
+        text: "Choose where you leave from on the map of the world, and how often you want to reach an airport. Each one is as far as a real plane could be after that time: from Bologna, Charleroi takes about 1h45.",
+        examples: [
+          { name: "map", label: "Choose your airport" },
+          { name: "group", label: "With friends" },
+          { name: "focus", label: "In the hangar" },
+        ],
+        missing: "The timer only showed the time.",
+        href: { label: "Choose my airport", to: "/settings?tab=Session" },
+      },
+      {
+        title: "A small timer on top of your other apps",
+        tab: "Widget",
+        text: "A little runway with your clock stays on top while you work in other apps. One button hides it, and Show widget brings it back. On a phone or a tablet it is a floating video, where the browser allows it.",
+        examples: one("widget"),
+        missing: "You had to come back to this page to see the time.",
+        href: { label: "Switch it on", to: "/settings?tab=Session" },
+      },
+    ],
+    also: ["All of this is off until you switch it on in Settings, in the new Session tab."],
+  },
+  {
     version: "4.2",
     previous: "4.1",
     title: "Yellow routes on your island",

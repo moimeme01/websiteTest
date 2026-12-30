@@ -1,3 +1,4 @@
+import { DEFAULT_INTERVAL, INTERVALS, airport, type JourneyPlan } from "./journey";
 import { db, nowIso } from "./db";
 import { HttpError } from "./auth";
 import { PLANE_CLASSES } from "@/config/planes";
@@ -58,6 +59,16 @@ export type Settings = {
   blocus: BlocusPeriod[];
   /** Blocus periods removed from the list after they started: their weeks stay military. */
   blocusPast: BlocusPeriod[];
+  /** I may send voice messages at the friends' zone. */
+  voiceSend: boolean;
+  /** Voice messages play by themselves. Off: a silent question instead. */
+  voiceHear: boolean;
+  /** The timer in a small window on top of the other apps. */
+  widget: boolean;
+  /** The journey, see lib/journey.ts: on, the airport it leaves from ("" = not chosen) and minutes between two airports. */
+  journey: boolean;
+  departure: string;
+  milestoneMin: number;
   /** Holiday periods, see lib/holiday.ts. */
   holidays: HolidayPeriod[];
   /** Last app version whose "What's new" the user has seen. */
@@ -325,6 +336,12 @@ function defaults(): Settings {
     shareCourse: true,
     notifyFriends: true,
     bellSeen: 0,
+    voiceSend: false,
+    voiceHear: false,
+    widget: false,
+    journey: false,
+    departure: "",
+    milestoneMin: DEFAULT_INTERVAL,
   };
 }
 
@@ -399,7 +416,16 @@ function clean<K extends keyof Settings>(key: K, v: unknown): unknown {
     case "shareCourse":
     case "notifyFriends":
     case "tourSeen":
+    case "voiceSend":
+    case "voiceHear":
+    case "widget":
+    case "journey":
       return !!v;
+    case "departure":
+      if (v !== "" && !airport(String(v))) throw bad();
+      return v;
+    case "milestoneMin":
+      return INTERVALS.includes(Number(v)) ? Number(v) : DEFAULT_INTERVAL;
     case "bellSeen":
       return num(v, 0, Number.MAX_SAFE_INTEGER, 0);
     default:
@@ -414,6 +440,9 @@ export function saveSettings(uid: number, input: Partial<Settings>) {
     for (const [k, v] of Object.entries(patch)) st.run(uid, k, JSON.stringify(v));
   })();
 }
+
+/** The journey of this user, or null when it is off or has no departure yet. */
+export const journeyOf = (s: Settings): JourneyPlan | null => (s.journey && s.departure ? { from: s.departure, every: s.milestoneMin } : null);
 
 /** Plane classes with any threshold overrides from Settings applied. */
 export function planeClasses(s: Settings) {

@@ -1,6 +1,9 @@
 import Sidebar from "@/components/Sidebar";
 import TimerProvider from "@/components/TimerProvider";
 import SocialProvider from "@/components/SocialProvider";
+import VoiceProvider from "@/components/VoiceProvider";
+import JourneyProvider from "@/components/JourneyProvider";
+import WidgetProvider from "@/components/TimerWidget";
 import SessionGuard from "@/components/SessionGuard";
 import EndSessionDialog from "@/components/EndSessionDialog";
 import WhatsNew from "@/components/WhatsNew";
@@ -9,7 +12,7 @@ import Tour from "@/components/Tour";
 import NewPassword from "@/components/NewPassword";
 import pkg from "@/package.json";
 import { requireUser } from "@/lib/auth";
-import { finishedSessions, getSettings, listActivities, listCourses, planeClasses } from "@/lib/data";
+import { finishedSessions, getSettings, journeyOf, listActivities, listCourses, planeClasses } from "@/lib/data";
 import { weekStart } from "@/lib/time";
 
 /** Shell of every page that needs an account: side menu, timer, dialogs. */
@@ -26,6 +29,9 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   return (
     <TimerProvider user={user.username} options={{ courses, activities }}>
       <SocialProvider>
+        <VoiceProvider user={user.username} send={settings.voiceSend} hear={settings.voiceHear}>
+        <JourneyProvider plan={journeyOf(settings)}>
+        <WidgetProvider on={settings.widget}>
         <div className="shell">
           <Sidebar name={user.name} admin={user.role === "admin"} />
           <main className="main">{children}</main>
@@ -41,6 +47,9 @@ export default async function AppLayout({ children }: { children: React.ReactNod
         <EndSessionDialog courses={courses} activities={activities} weekMs={weekMs} weekStartIso={wk.toISOString()} planeSteps={steps} />
         <FriendStarted user={user.username} />
         <SessionGuard username={user.username} name={user.name} />
+        </WidgetProvider>
+        </JourneyProvider>
+        </VoiceProvider>
       </SocialProvider>
     </TimerProvider>
   );

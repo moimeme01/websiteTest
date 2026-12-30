@@ -1,11 +1,12 @@
 "use client";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { fmtTime } from "@/lib/time";
+import { Wave } from "./VoiceProvider";
 
-export type RadioLine = { id: number; name: string; /** The colour of this person, the same as over their plane. */ color: string; text: string; at: number };
+export type RadioLine = { id: number | string; name: string; /** The colour of this person, the same as over their plane. */ color: string; text: string; at: number; /** A voice message instead of text. */ voice?: { peaks: string; sec: number; playing: boolean; /** How much of it was played, 0–1. */ part: number; toggle: () => void } };
 
 /** The chat of planes that stand near each other, as the radio of the tower. */
-export default function TowerRadio({ label, channel, lines, talking, empty, note, error, placeholder, send, onClose }: { label: string; channel: string; lines: RadioLine[]; /** Somebody writes now. */ talking: { name: string; color: string } | null; empty: string; note?: ReactNode; error?: string; placeholder: string; send: (t: string) => Promise<boolean>; /** Shows a button to fold it away. */ onClose?: () => void }) {
+export default function TowerRadio({ label, channel, lines, talking, empty, note, ask, mic, error, placeholder, send, onClose }: { /** A question under the screen. */ ask?: ReactNode; /** The button to send a voice message. */ mic?: ReactNode; label: string; channel: string; lines: RadioLine[]; /** Somebody writes now. */ talking: { name: string; color: string } | null; empty: string; note?: ReactNode; error?: string; placeholder: string; send: (t: string) => Promise<boolean>; /** Shows a button to fold it away. */ onClose?: () => void }) {
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
   const list = useRef<HTMLDivElement>(null);
@@ -26,12 +27,29 @@ export default function TowerRadio({ label, channel, lines, talking, empty, note
       </div>
       <div className="radio-screen" ref={list} role="log" aria-live="polite" tabIndex={0}>
         {lines.length === 0 && !talking && <p>{empty}</p>}
-        {lines.map((m) => (
-          <div key={m.id} title={fmtTime(new Date(m.at))}>
-            <b style={{ background: m.color }}>{m.name}</b>
-            {m.text}
-          </div>
-        ))}
+        {lines.map((m) =>
+          m.voice ? (
+            <div key={m.id} className="radio-voice">
+              <button type="button" onClick={m.voice.toggle} aria-label={m.voice.playing ? "Stop" : `Play the voice message of ${m.name}, ${m.voice.sec} seconds`}>
+                <svg width="12" height="12" viewBox="0 0 14 14" aria-hidden="true">
+                  <path d={m.voice.playing ? "M2 2h10v10H2z" : "M3 1v12l10-6z"} fill="currentColor" />
+                </svg>
+              </button>
+              <span>
+                <b style={{ background: m.color }}>{m.name}</b>
+                <small>
+                  {m.voice.sec} s · {fmtTime(new Date(m.at))}
+                </small>
+                <Wave peaks={m.voice.peaks} part={m.voice.part} />
+              </span>
+            </div>
+          ) : (
+            <div key={m.id} title={fmtTime(new Date(m.at))}>
+              <b style={{ background: m.color }}>{m.name}</b>
+              {m.text}
+            </div>
+          ),
+        )}
         {talking && (
           <div className="radio-talking">
             <b style={{ background: talking.color }}>{talking.name}</b>is talking…
@@ -39,6 +57,7 @@ export default function TowerRadio({ label, channel, lines, talking, empty, note
         )}
         <i aria-hidden="true" />
       </div>
+      {ask}
       {note && <p className="radio-note">{note}</p>}
       {error && <div className="error">{error}</div>}
       <form
@@ -55,6 +74,7 @@ export default function TowerRadio({ label, channel, lines, talking, empty, note
         <button className="btn" disabled={busy || !text.trim()}>
           Talk
         </button>
+        {mic}
       </form>
     </section>
   );

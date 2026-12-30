@@ -28,6 +28,8 @@ The first launch asks you to create an account. **The first account is the admin
 - To use another file, set `AIRPORT_DB`, e.g. `AIRPORT_DB=./data/other.db npm run dev`.
 - Back up from **Settings → Data** (CSV export or full JSON backup, which you can restore).
 
+- Voice messages of the last 24 hours: `data/voice/` (they are not in the backups).
+
 ### Updating the code without losing your data
 
 Your data is only in the `data/` folder. The code zips never contain a `data/` folder, so a new version can't overwrite it.
@@ -119,6 +121,13 @@ session runs, and the button with the four corners at the top right of each page
 Everybody at the zone, or on the way to it, hears the **tower radio** (`lib/zone-chat.ts`). Like a real voice, a message only
 reaches the people who are there at that moment. Each gate has its own colour (`lib/people-colors.ts`), used on the radio,
 over the plane, on the rug and in the fire.
+
+**Voice messages** are off until a user switches them on in **Settings → Session**; sending and hearing are two choices. The
+browser records (20 seconds at most), makes it sound like a radio (`lib/radio-voice.ts`) and sends it to this server only.
+`lib/voice.ts` keeps it in `data/voice/` and gives it only to the people who were at the zone when it was sent. After 24
+hours it can't be played any more, and the server erases it within a minute (or at its next start). Somebody who does not
+want to hear them gets a silent question instead. The lengths, volumes and the start sound are in `config/voice.ts` and
+`public/sounds/`. Browsers only give the microphone to a page on HTTPS or on `localhost`.
 
 Who is there and at which gate is decided
 in `lib/friends-zone.ts`. On the Admin page you can send three example friends to the zone to try it alone.
@@ -315,6 +324,27 @@ shows nothing.
 - The plane you already earned this week waits outside at the terminal stand. Passengers walk behind the glass, ground vehicles drive around and a plane takes off now and then.
 - The sky follows your local time (dawn, day, dusk, night). Everything pauses with the Pause button.
 
+## Airport journey
+
+Off until it is switched on in **Settings → Session**. The user chooses a departure airport on the map and how often to reach
+another one (every 10 minutes to every hour). `lib/journey.ts` picks an airport whose flight takes about the time studied: 40
+minutes plus the distance at 780 km/h. The letters show next to the timer, in the widget, and to friends who may see
+the timer. Each session goes to other places.
+
+`config/airports.json` and `public/geo/world.json` are made by `scripts/build-airports.mjs` from OurAirports and Natural Earth,
+which are both in the public domain. Only large airports with regular flights are in the list.
+
+## Timer widget
+
+Off until it is switched on in **Settings → Session** (`components/TimerWidget.tsx`, drawn by `lib/runway-widget.ts`). A web page
+can stay on top of other apps in two ways, and the app takes the one the browser has:
+
+- Chrome, Edge and Firefox on a computer: a small window. It opens with the session. The browser adds its own title bar.
+- Safari, and Chrome on Android: a floating video, opened with **Show widget**. On an iPhone or iPad this needs Safari itself, not
+  the app opened from the Home Screen.
+
+The page must stay open behind it. Firefox on Android has neither, and says so in Settings.
+
 ## Airlines and registrations
 
 Every plane gets an operator and a Belgian-style registration (OO-XXX), picked from its week so it never changes. Small piston planes fly for a club, freighters for a cargo company, the rest for an airline. The names are made up. Edit or add them in `config/airlines.ts`.
@@ -366,6 +396,9 @@ lib/flight.ts        the path and speed of the flight between two islands
 lib/flight-film.ts   the look of the flight: the tilted plane, its shadow and the clouds
 lib/friends-zone.ts  who shares the friends' zone, at which gate, and who lands first
 lib/zone-chat.ts     the tower radio of the zone (people-colors.ts: one colour per person)
+lib/voice.ts         voice messages: who may hear them, and erasing them (radio-voice.ts: the radio sound, in the browser)
+lib/journey.ts       the airports reached while studying
+lib/runway-widget.ts the picture of the timer widget
 lib/zone-center.ts   the pavilions and the campfire, which grow with the people
 lib/zone.ts          the island of the zone (zone-scene.ts: its pictures, zone-traffic.ts: one plane at a time)
 lib/sun.ts           sunset and sunrise where the user is
