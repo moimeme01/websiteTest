@@ -9,7 +9,7 @@ import { fmtAgo, fmtClock } from "@/lib/time";
 const doing = ({ status: s }: Invitable) => (s.kind === "studying" ? `Studying alone${s.ms === null ? "" : ` · ${fmtClock(s.ms)}`}` : s.kind === "break" ? "On a break" : s.kind === "online" ? "Online" : s.seen ? `Seen ${fmtAgo(new Date(s.seen))}` : "Away");
 
 /** Ask friends to come to the friends' zone, or send a postcard to somebody without an account. */
-export default function InviteFriends({ night, onClose }: { night: boolean; onClose: () => void }) {
+export default function InviteFriends({ night, secret, onClose }: { night: boolean; /** To a private island. */ secret: boolean; onClose: () => void }) {
   const [list, setList] = useState<Invitable[] | null>(null);
   /** Invited in this window. (An example friend takes off at once and leaves the list of the server.) */
   const [done, setDone] = useState<string[]>([]);
@@ -20,7 +20,7 @@ export default function InviteFriends({ night, onClose }: { night: boolean; onCl
   useEffect(() => {
     api<{ friends: Invitable[] }>("/api/zone?friends=1").then((r) => setList(r.friends), (e: Error) => setError(e.message));
   }, []);
-  const place = night ? "campfire" : "zone";
+  const place = secret ? "private island" : night ? "campfire" : "zone";
   if (card && site) return <Postcard invite={site} onClose={() => setCard(false)} />;
   return (
     <Dialog label={`Invite friends to the ${place}`} className="invite-friends" onClose={onClose}>
@@ -30,7 +30,7 @@ export default function InviteFriends({ night, onClose }: { night: boolean; onCl
           ✕
         </button>
       </div>
-      <p>They get a boarding pass on their screen. If they accept, their plane flies here.</p>
+      <p>They get a boarding pass on their screen. If they accept, their plane flies here.{secret && " They see this island on their map from now on."}</p>
       {list?.length === 0 && <p className="lbl">All your friends are here already.</p>}
       {!!list?.length && (
         <ul>

@@ -13,14 +13,16 @@ import { fmtDuration } from "@/lib/time";
 import Dialog from "@/components/Dialog";
 import Postcard, { useSiteInvite } from "@/components/Postcard";
 import ZonePicture from "@/components/ZonePicture";
-import { nameList } from "@/components/StartChoice";
+import { nameList, takeGuests } from "@/components/StartChoice";
 import { useNight } from "@/components/useNight";
-import { ZONE } from "@/lib/zone";
+import { isIsland, islandKey } from "@/lib/zone";
+import Padlock from "@/components/Padlock";
+import type { Places } from "@/app/api/zone/route";
 import type { ZoneState } from "@/lib/friends-zone";
 
 const ORDER = { studying: 0, break: 1, online: 2, away: 3 };
 
-export default function WorldView({ airports, requests, username, flyTo, zone, toZone }: { airports: WorldAirport[]; requests: { incoming: Person[]; outgoing: Person[] }; username: string; /** From a notification (/world?visit=name): take off to this friend at once. */ flyTo: string | null; zone: ZoneState; /** From "Start session" (/world?zone=start): fly to the friends' zone, and start the timer there. From an invitation ("fly"): only fly. */ toZone: "start" | "fly" | null }) {
+export default function WorldView({ airports, requests, username, flyTo, zone, islands, toZone, toIsland, meet: meeting }: { airports: WorldAirport[]; requests: { incoming: Person[]; outgoing: Person[] }; username: string; /** From a notification (/world?visit=name): take off to this friend at once. */ flyTo: string | null; zone: ZoneState; /** The private islands I may see. */ islands: ZoneState[]; /** Which island `toZone` means: a private one, a new one, or null for the friends' zone. */ toIsland: number | "new" | null; /** I accept to meet this friend: the server knows where. */ meet: string | null; /** From "Start session" (/world?zone=start): fly to the friends' zone, and start the timer there. From an invitation ("fly"): only fly. */ toZone: "start" | "fly" | null }) {
   const router = useRouter();
   const { reload, visitors, incoming } = useSocial();
   const [sel, setSel] = useState<string | null>(null);
@@ -33,8 +35,9 @@ export default function WorldView({ airports, requests, username, flyTo, zone, t
   const [leaving, setLeaving] = useState(false);
   /** The friend I want to visit studies at the zone: join them there? */
   const [invite, setInvite] = useState<{ who: string; zone: ZoneState } | null>(null);
-  /** The zone during my flight there. */
-  const [bound, setBound] = useState<{ zone: ZoneState; start: boolean } | null>(null);
+  /** The islands during my flight to one of them. */
+  const [bound, setBound] = useState<{ zones: ZoneState[]; island: number | null; start: boolean } | null>(null);
+  const zones = [zone, ...islands];
   const { night } = useNight();
   const [drop, setDrop] = useState<string | null>(null);
   const me = airports[0];
@@ -68,22 +71,27 @@ export default function WorldView({ airports, requests, username, flyTo, zone, t
   // Friends whose plane is at my gate, or on the way to it: we meet there. (Example friends fly home to receive you.)
   const guests = [...visitors, ...incoming].filter((v) => !v.demo).map((v) => v.username);
   const meet = (who: string) => router.push(`/?meet=${encodeURIComponent(who)}`);
-  /** Take off to the friends' zone. `start`: the timer starts when I land. */
-  const visitZone = async (start = false) => {
+  /** Take off to the friends' zone, or to a private island. `start`: the timer starts when I land. */
+  const visitZone = async (island: number | "new" | null, start = false, meets: string | null = null) => {
     if (leaving || flight) return;
-    if (zone.joined) return router.push(start ? "/zone?start=1" : "/zone");
+    if (!meets && zones.some((z) => z.joined && z.island === island)) return router.push(start ? "/zone?start=1" : "/zone");
     setInvite(null);
     setLeaving(true);
     setMsg(null);
     try {
-      setBound({ zone: await api<ZoneState>("/api/zone", "POST", { depart: true }), start });
+      const to = await api<ZoneState>("/api/zone", "POST", meets ? { accept: meets } : { depart: true, island, guests: island === "new" ? takeGuests() : undefined });
+      // I was there already.
+      if (zones.some((z) => z.joined && z.island === to.island)) return router.push("/zone");
+      // The island I leave stays on the map until I land, as it was.
+      setBound({ zones: [...zones.filter((z) => z.island !== to.island), to], island: to.island, start });
+      setSel(islandKey(to.island));
+      const from = zones.find((z) => z.joined);
+      setFlight({ from: from ? islandKey(from.island) : username, to: islandKey(to.island) });
     } catch (e) {
       return setMsg({ ok: false, text: (e as Error).message });
     } finally {
       setLeaving(false);
     }
-    setSel(ZONE);
-    setFlight({ from: username, to: ZONE });
     window.scrollTo({ top: 0, behavior: "smooth" });
   };
   /** Fly to a friend. If they study at the friends' zone, ask first where to meet (`only`: already answered). */
@@ -94,8 +102,9 @@ export default function WorldView({ airports, requests, username, flyTo, zone, t
     setMsg(null);
     try {
       if (!only) {
-        const z = await api<ZoneState>("/api/zone");
-        if (z.members.some((m) => m.username === who)) return setInvite({ who, zone: z });
+        const all = await api<Places>("/api/zone?places=1");
+        const z = [all.zone, ...all.islands].find((i) => i.members.some((m) => m.username === who));
+        if (z) return setInvite({ who, zone: z });
       }
       // The friend may have taken off to me a moment ago. Then I stay home.
       if ((await api<{ host: boolean }>(`/api/gate/${encodeURIComponent(who)}`, "POST", { depart: true })).host) {
@@ -134,12 +143,14 @@ export default function WorldView({ airports, requests, username, flyTo, zone, t
     if (!toZone || started.current) return;
     started.current = true;
     window.history.replaceState(null, "", `${BASE_PATH}/world`);
-    visitZone(toZone === "start");
+    visitZone(toIsland, toZone === "start", meeting);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [toZone]);
 
-  const place = night ? "campfire" : "friends' zone";
-  const there = zone.members.filter((m) => !m.me);
+  const placeOf = (z: ZoneState) => (z.island ? "private island" : night ? "campfire" : "friends' zone");
+  const shown = sel && isIsland(sel) ? zones.find((z) => islandKey(z.island) === sel) : undefined;
+  const there = shown?.members.filter((m) => !m.me) ?? [];
+  const place = invite ? placeOf(invite.zone) : "";
   const host = invite && friends.find((f) => f.username === invite.who);
   const group = invite ? invite.zone.members.filter((m) => !m.me && m.username !== invite.who).map((m) => m.name.split(" ")[0]) : [];
 
@@ -152,13 +163,21 @@ export default function WorldView({ airports, requests, username, flyTo, zone, t
           flight={flight}
           selected={sel}
           onPick={(u) => (u === username ? router.push("/airport") : setSel(u))}
-          zone={bound?.zone ?? zone}
-          onArrived={() => flight && router.push(flight.to === ZONE ? `/zone?landed=1${bound?.start ? "&start=1" : ""}` : `/world/${encodeURIComponent(flight.to)}?landed=1`)}
+          zones={bound?.zones ?? zones}
+          onArrived={() => flight && router.push(isIsland(flight.to) ? `/zone?landed=1${bound?.island ? `&island=${bound.island}` : ""}${bound?.start ? "&start=1" : ""}` : `/world/${encodeURIComponent(flight.to)}?landed=1`)}
         />
-        {sel === ZONE && !flight && (
-          <section className="card strong world-card" aria-label={night ? "Campfire" : "Friends' zone"}>
+        {msg && !msg.ok && !flight && !shown && !picked && (
+          <p className="card strong world-card error" role="alert">
+            {msg.text}
+          </p>
+        )}
+        {shown && !flight && (
+          <section className="card strong world-card" aria-label={placeOf(shown)}>
             <div className="between">
-              <h2 style={{ margin: 0 }}>{night ? "Campfire" : "Friends' zone"}</h2>
+              <h2 style={{ margin: 0 }}>
+                {shown.island && <Padlock />}
+                {shown.island ? "Private island" : night ? "Campfire" : "Friends' zone"}
+              </h2>
               <button type="button" className="x" onClick={() => setSel(null)} aria-label="Close">
                 ✕
               </button>
@@ -173,11 +192,12 @@ export default function WorldView({ airports, requests, username, flyTo, zone, t
                 ))}
               </ul>
             ) : (
-              <p style={{ margin: 0, lineHeight: 1.45 }}>Nobody is here yet. Study here, and your friends can join you.</p>
+              <p style={{ margin: 0, lineHeight: 1.45 }}>{shown.island ? "Your guests are not here yet." : "Nobody is here yet. Study here, and your friends can join you."}</p>
             )}
-            <button type="button" className="btn go" disabled={leaving} onClick={() => visitZone()}>
-              {zone.joined ? "Back to your plane" : `Fly to the ${place}`}
+            <button type="button" className="btn go" disabled={leaving} onClick={() => visitZone(shown.island)}>
+              {shown.joined ? "Back to your plane" : `Fly to the ${placeOf(shown)}`}
             </button>
+            {shown.island && <p className="lbl" style={{ margin: 0 }}>Only its guests see this island.</p>}
             {msg && !msg.ok && <p className="error" style={{ margin: 0 }}>{msg.text}</p>}
           </section>
         )}
@@ -192,7 +212,7 @@ export default function WorldView({ airports, requests, username, flyTo, zone, t
                 {group.length ? `${nameList([host.name.split(" ")[0], ...group])} are at the ${place}. Do you want to join them?` : `Do you want to join them there?`}
               </p>
               <div className="row wrap" style={{ gap: 10 }}>
-                <button type="button" className="btn go" onClick={() => visitZone()}>
+                <button type="button" className="btn go" onClick={() => visitZone(invite.zone.island)}>
                   Join {group.length ? "the group" : host.name.split(" ")[0]}
                 </button>
                 <button type="button" className="btn ghost" onClick={() => visit(invite.who, true)}>

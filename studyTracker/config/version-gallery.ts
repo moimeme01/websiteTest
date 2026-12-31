@@ -55,6 +55,51 @@ const one = (name: string) => [{ name }];
 
 export const VERSIONS: Version[] = [
   {
+    version: "4.6",
+    previous: "4.5",
+    title: "Private islands and photo postcards",
+    features: [
+      {
+        title: "Study on a private island",
+        tab: "Private island",
+        text: "Start session now has a third card. Give a seat to each friend you want with you and take off: they get an invitation at once. Only the people you invite see the island on their map. It has its own radio and lounge, and it disappears when the last person leaves.",
+        examples: [
+          { name: "pass", label: "The seats" },
+          { name: "map", label: "On your map" },
+          { name: "island", label: "On the island" },
+        ],
+        missing: "Everybody studied together at the friends' zone.",
+        href: { label: "Start a session", to: "/" },
+      },
+      {
+        title: "Invited while you are on a private island",
+        tab: "Two choices",
+        text: "A friend invites you while your plane is on a private island: leave and join them, or invite them to your island. If you leave, choose where to meet: a new private island or the friends' zone. When your friend has to move too, both planes take off once they accept. Your timer keeps running.",
+        examples: [
+          { name: "invited", label: "The invitation" },
+          { name: "where", label: "Where to meet" },
+        ],
+        missing: "There were no private islands.",
+      },
+      {
+        title: "A postcard with your own island",
+        tab: "Postcard",
+        text: "The postcard for a friend without an account now has a photo of your island and your plane of the week. In Messenger and other apps, the link shows the card as its picture.",
+        examples: one("postcard"),
+        href: { label: "Invite a friend", to: "/world" },
+      },
+      {
+        title: "Zoom on the departure map",
+        tab: "Zoom",
+        text: "Zoom in on the world until you see the codes of the airports, then click the one you start from. You can also drag the map and pinch it.",
+        examples: one("zoom"),
+        missing: "You had to click a country first.",
+        href: { label: "Choose your departure", to: "/settings?tab=Session" },
+      },
+    ],
+    also: ["An invitation also shows while your plane is on another island."],
+  },
+  {
     version: "4.5",
     previous: "4.4",
     title: "Postcards, and a lounge of its own",

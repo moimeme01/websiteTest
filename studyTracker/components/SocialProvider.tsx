@@ -4,12 +4,14 @@ import { api } from "@/lib/client";
 import type { Person, StudyStart, Visit, Visitor } from "@/lib/social";
 import type { Rest } from "@/lib/friends-zone";
 import { hearRest } from "@/lib/rest";
+import type { Meetings } from "@/lib/meetings";
 import type { ZoneInvite } from "@/lib/zone-invites";
 import type { VoiceMessage } from "@/lib/voice";
 
-type Data = { /** How many friends I have (null: not known yet). */ friends: number | null; /** My plane is at the friends' zone. */ inZone: boolean; /** Voice messages sent there. */ voices: VoiceMessage[]; requests: number; visitors: Visitor[]; /** Friends flying to my gate right now. */ incoming: Person[]; /** The same planes and those at my gate, for the boarding pass. */ visits: Visit[]; /** Invitations to the friends' zone. */ invites: ZoneInvite[]; /** My break in the lounge. */ rest: Rest | null; /** Friends with a running session, newest first. */ studying: StudyStart[] };
+type Data = { /** How many friends I have (null: not known yet). */ friends: number | null; /** My plane is at the friends' zone or on a private island. */ inZone: boolean; /** Which private island. */ island: number | null; /** Voice messages sent there. */ voices: VoiceMessage[]; requests: number; visitors: Visitor[]; /** Friends flying to my gate right now. */ incoming: Person[]; /** The same planes and those at my gate, for the boarding pass. */ visits: Visit[]; /** Invitations to the friends' zone. */ invites: ZoneInvite[]; /** Places to meet. */ meetings: Meetings; /** My break in the lounge. */ rest: Rest | null; /** Friends with a running session, newest first. */ studying: StudyStart[] };
+const NO_MEETINGS: Meetings = { mine: null, asked: [], mates: [] };
 type Social = Data & { reload: () => Promise<void> };
-const Ctx = createContext<Social>({ friends: null, inZone: false, voices: [], requests: 0, visitors: [], incoming: [], visits: [], invites: [], rest: null, studying: [], reload: async () => {} });
+const Ctx = createContext<Social>({ friends: null, inZone: false, island: null, voices: [], requests: 0, visitors: [], incoming: [], visits: [], invites: [], meetings: NO_MEETINGS, rest: null, studying: [], reload: async () => {} });
 export const useSocial = () => useContext(Ctx);
 
 const EVERY_MS = 12_000;
@@ -23,7 +25,7 @@ export const desktopState = (): NotificationPermission | "none" => (typeof windo
 
 /** Friend requests and planes parked at your gate, checked while the page is visible (and in the background when the computer may show notifications). */
 export default function SocialProvider({ children }: { children: React.ReactNode }) {
-  const [data, setData] = useState<Data>({ friends: null, inZone: false, voices: [], requests: 0, visitors: [], incoming: [], visits: [], invites: [], rest: null, studying: [] });
+  const [data, setData] = useState<Data>({ friends: null, inZone: false, island: null, voices: [], requests: 0, visitors: [], incoming: [], visits: [], invites: [], meetings: NO_MEETINGS, rest: null, studying: [] });
   const last = useRef(0);
   const reload = useCallback(async () => {
     if (document.visibilityState !== "visible" && (desktopState() !== "granted" || Date.now() - last.current < HIDDEN_MS)) return;

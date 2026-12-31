@@ -5,7 +5,9 @@ import ZonePicture from "./ZonePicture";
 import { useNight } from "./useNight";
 import { api } from "@/lib/client";
 import { renderHangar } from "@/lib/hangar";
-import type { ZoneState } from "@/lib/friends-zone";
+import PrivateFlight from "./PrivateFlight";
+import Padlock from "./Padlock";
+import type { Places } from "@/app/api/zone/route";
 import type { Job } from "@/lib/job";
 
 const KEY = "airport.zone.job";
@@ -27,6 +29,25 @@ export function takeZoneJob(): Job | null {
   }
 }
 
+const GUESTS = "airport.zone.guests";
+/** Remember who gets a seat until my plane takes off to the new private island. */
+export function keepGuests(names: string[]) {
+  try {
+    sessionStorage.setItem(GUESTS, JSON.stringify(names));
+  } catch {
+    /* private mode: invite them on the island */
+  }
+}
+export function takeGuests(): string[] {
+  try {
+    const names = JSON.parse(sessionStorage.getItem(GUESTS) ?? "[]");
+    sessionStorage.removeItem(GUESTS);
+    return names;
+  } catch {
+    return [];
+  }
+}
+
 /** "Tom", "Tom and Emma", "Tom, Emma and 2 more". */
 export const nameList = (names: string[]) => (names.length <= 1 ? names.join("") : names.length <= 3 ? `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}` : `${names.slice(0, 2).join(", ")} and ${names.length - 2} more`);
 
@@ -38,17 +59,23 @@ function HangarPicture() {
   return <canvas ref={ref} className="hangar-picture" aria-hidden="true" />;
 }
 
-/** Start session: alone in the hangar, or with friends at their zone. */
-export default function StartChoice({ onAlone, onFriends, onClose }: { onAlone: () => void; onFriends: () => void; onClose: () => void }) {
+/** Start session: alone in the hangar, with friends at their zone, or on a private island. `onPrivate`: with these guests to a new one, or (null) back to mine. */
+export default function StartChoice({ onAlone, onFriends, onPrivate, onClose }: { onAlone: () => void; onFriends: () => void; onPrivate: (guests: string[] | null) => void; onClose: () => void }) {
   const { night } = useNight();
-  const [zone, setZone] = useState<ZoneState | null>(null);
+  const [places, setPlaces] = useState<Places | null>(null);
+  /** Giving the seats of a private flight. */
+  const [seats, setSeats] = useState(false);
   const [ready, setReady] = useState(false);
   useEffect(() => {
-    api<ZoneState>("/api/zone")
-      .then(setZone)
+    api<Places>("/api/zone?places=1")
+      .then(setPlaces)
       .catch(() => {})
       .finally(() => setReady(true));
   }, []);
+  if (seats) return <PrivateFlight onFly={onPrivate} onBack={() => setSeats(false)} onClose={onClose} />;
+  const zone = places?.zone ?? null;
+  const mine = places?.islands.find((i) => i.joined) ?? null;
+  const mates = mine?.members.filter((m) => !m.me).map((m) => m.name.split(" ")[0]) ?? [];
   const there = zone?.members.filter((m) => !m.me).map((m) => m.name.split(" ")[0]) ?? [];
   return (
     <Dialog label="Where do you want to study?" className="where" onClose={onClose}>
@@ -66,6 +93,16 @@ export default function StartChoice({ onAlone, onFriends, onClose }: { onAlone: 
           <span>
             <b>{night ? "Campfire" : "Friends' zone"}</b>
             {there.length ? `${nameList(there)} ${there.length === 1 ? "is" : "are"} there.` : "Nobody is there yet. Your friends can join you."}
+          </span>
+        </button>
+        <button type="button" className="private" disabled={!ready} onClick={() => (mine ? onPrivate(null) : setSeats(true))}>
+          {ready ? <ZonePicture state={mine} night={night} zoom={0.82} /> : <span className={`zone-picture${night ? " night" : ""}`} />}
+          <span>
+            <b>
+              <Padlock />
+              Private island
+            </b>
+            {mine ? (mates.length ? `You are there with ${nameList(mates)}.` : "You are there alone.") : "Only the friends you invite can see it."}
           </span>
         </button>
       </div>

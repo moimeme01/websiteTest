@@ -195,6 +195,12 @@ function migrate(db: Database.Database) {
         error TEXT NOT NULL DEFAULT ''      -- why it did not
       );
       CREATE INDEX IF NOT EXISTS idx_resets_user ON resets(user_id);
+      CREATE TABLE IF NOT EXISTS postcards (        -- the picture is a file in data/postcards/, see lib/postcards.ts
+        id TEXT PRIMARY KEY,         -- random, part of the link
+        user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        words TEXT NOT NULL DEFAULT '',
+        at INTEGER NOT NULL
+      ) WITHOUT ROWID;
       CREATE TABLE IF NOT EXISTS app_settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS events (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -223,6 +229,35 @@ function migrate(db: Database.Database) {
 
     // Said in the lounge: only for the people in it.
     for (const t of ["zone_messages", "voice_messages"]) if (!hasColumn(db, t, "lounge")) db.exec(`ALTER TABLE ${t} ADD COLUMN lounge INTEGER NOT NULL DEFAULT 0`);
+
+    // Private islands, see lib/private-islands.ts. A plane without an island is on the friends' one.
+    db.exec(`
+      CREATE TABLE IF NOT EXISTS islands (
+        id INTEGER PRIMARY KEY AUTOINCREMENT, -- never used twice
+        at INTEGER NOT NULL
+      );
+      CREATE TABLE IF NOT EXISTS island_guests (    -- who may see it and fly there
+        island_id INTEGER NOT NULL REFERENCES islands(id) ON DELETE CASCADE,
+        user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        at INTEGER NOT NULL,         -- when they were invited
+        been INTEGER NOT NULL DEFAULT 0, -- they flew there: they may come back
+        PRIMARY KEY (user_id, island_id)
+      ) WITHOUT ROWID;
+    `);
+    for (const t of ["zone", "zone_invites"]) if (!hasColumn(db, t, "island")) db.exec(`ALTER TABLE ${t} ADD COLUMN island INTEGER REFERENCES islands(id) ON DELETE CASCADE`);
+    // Noah accepted my place to meet: this invitation is his answer, and my plane takes off by itself.
+    if (!hasColumn(db, "zone_invites", "agreed")) db.exec("ALTER TABLE zone_invites ADD COLUMN agreed INTEGER NOT NULL DEFAULT 0");
+    db.exec(`
+      CREATE TABLE IF NOT EXISTS meetings (         -- see lib/meetings.ts
+        from_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+        to_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        place TEXT NOT NULL,         -- 'new' (a private island) or 'friends'
+        at INTEGER NOT NULL,
+        refused INTEGER NOT NULL DEFAULT 0
+      );
+    `);
+    // Only a number: it stays when the island is gone, so its messages never move to another place.
+    if (!hasColumn(db, "voice_messages", "island")) db.exec("ALTER TABLE voice_messages ADD COLUMN island INTEGER");
 
     // Every account has its own island: a shape (config/islands.ts) and a seed for its coast.
     if (!hasColumn(db, "users", "island_shape")) db.exec("ALTER TABLE users ADD COLUMN island_shape INTEGER; ALTER TABLE users ADD COLUMN island_seed INTEGER");

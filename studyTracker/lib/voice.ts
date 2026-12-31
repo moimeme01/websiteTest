@@ -12,7 +12,7 @@ import path from "node:path";
 import { DB_PATH, db, visibleUser } from "./db";
 import { HttpError, type User } from "./auth";
 import { getSettings } from "./data";
-import { listeners, loungeSince, zoneGroup } from "./friends-zone";
+import { islandOf, listeners, loungeSince, zoneGroup } from "./friends-zone";
 import { VOICE_KEEP_MS, VOICE_MAX_S, VOICE_RATE } from "@/config/voice";
 
 export type VoiceMessage = { id: number; username: string; name: string; mine: boolean; /** Their gate at that time: it gives the colour. */ gate: number; /** Length of the message. */ ms: number; /** Loudness from start to end, each 0–9. */ peaks: string; at: number };
@@ -25,7 +25,8 @@ const HEAD = 44;
 /** What I may play where I am now: the messages of the lounge from this break, or those of the gates (SQL on `voice_messages v`). */
 function here(uid: number) {
   const since = loungeSince(uid);
-  return since === null ? "v.lounge = 0" : `v.lounge = 1 AND v.at >= ${Math.round(since)}`;
+  // Each island has its own radio.
+  return `v.island IS ${islandOf(uid) ?? "NULL"} AND ${since === null ? "v.lounge = 0" : `v.lounge = 1 AND v.at >= ${Math.round(since)}`}`;
 }
 
 /** Everything I may still play: what was sent while I was there, less than a day ago. */
@@ -78,7 +79,7 @@ export function sendVoice(me: User, wav: Buffer) {
   // The line is only kept when the file is written.
   db()
     .transaction(() => {
-      const id = Number(db().prepare("INSERT INTO voice_messages (from_id, gate, ms, peaks, at, lounge) VALUES (?, ?, ?, ?, ?, ?)").run(me.id, gate.get(me.id)!, ms, peaksOf(data), now, lounge ? 1 : 0).lastInsertRowid);
+      const id = Number(db().prepare("INSERT INTO voice_messages (from_id, gate, ms, peaks, at, lounge, island) VALUES (?, ?, ?, ?, ?, ?, ?)").run(me.id, gate.get(me.id)!, ms, peaksOf(data), now, lounge ? 1 : 0, islandOf(me.id)).lastInsertRowid);
       for (const r of listeners(rows, lounge)) db().prepare("INSERT INTO voice_heard (voice_id, user_id) VALUES (?, ?)").run(id, r.user_id);
       fs.writeFileSync(fileOf(id), wav, { mode: 0o600 });
     })

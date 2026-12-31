@@ -487,7 +487,9 @@
 }
 @media (max-width: 560px) { .where-cards { grid-template-columns: 1fr; } .where-cards canvas, .where-cards .zone-picture { height: 130px; } .dialog.where { padding: 18px; } }
 /* A flight has the screen for itself; the announcement stays in the bell. */
-body:has(.world.flying) .started-spot, body:has(.zone) .started-spot { display: none; }
+body:has(.world.flying) .started-spot, body:has(.zone) .started-spot > :not(.invites) { display: none; }
+/* On an island only an invitation to another one shows, away from the radio. */
+body:has(.zone) .started-spot { right: auto; left: 24px; bottom: 96px; }
 
 /* 4.0: holidays */
 .holiday-note { padding: 9px 14px; border-radius: 6px; font-size: 13.5px; line-height: 1.45; border: 2px solid var(--ink); text-align: center; }
@@ -634,17 +636,22 @@ a.btn.widget-show { text-decoration: none; }
 .invite-outside > div b { font: 700 17px var(--mono); overflow-wrap: anywhere; }
 .invite-outside .btn { flex: none; }
 .invite-link { display: flex; flex-direction: column; gap: 10px; margin-top: 16px; padding-top: 16px; border-top: 2px solid var(--line-soft); }
-.dialog.postcard { max-width: 500px; background: #fffaf0; }
+.dialog.postcard { max-width: 580px; background: #f0e3c8; }
 .postcard h2 { font-size: 20px; }
-.postcard-sides { display: grid; grid-template-columns: minmax(0, 1fr) 176px; gap: 16px; }
-.postcard-sides textarea { min-height: 164px; line-height: 1.5; resize: none; font-size: 16px; }
-.postcard-sides > div { display: flex; flex-direction: column; gap: 10px; min-width: 0; padding-left: 16px; border-left: 2px solid var(--line); }
-.postcard-sides b { font: 700 16px var(--mono); overflow-wrap: anywhere; }
-.postcard-stamp { align-self: flex-end; padding: 6px 9px; border: 2px dashed var(--accent); color: var(--accent); font: 700 12px var(--mono); }
+.postcard-sides { display: grid; grid-template-columns: 232px minmax(0, 1fr); gap: 24px; }
+.postcard figure { position: relative; height: max-content; margin: 10px 0 0; padding: 10px 10px 5px; background: #fff; box-shadow: 0 3px 10px rgba(0, 0, 0, .27); transform: rotate(-3deg); }
+.postcard figure::before { content: ""; position: absolute; left: 50%; top: -13px; width: 78px; height: 25px; margin-left: -39px; background: rgba(255, 198, 74, .85); transform: rotate(5deg); }
+.postcard figure canvas { display: block; width: 100%; height: auto; background: #5cb2c4; }
+.postcard figcaption { padding-top: 3px; font: 600 22px/1.3 Caveat, "Bradley Hand", "Segoe Print", cursive; color: #24407a; text-align: center; }
+.postcard-sides > div { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.postcard textarea { width: 100%; min-height: 132px; padding: 6px 9px; border: 2px dashed #cbb98f; border-radius: 6px; background: none; resize: none; font: 600 25px/1.2 Caveat, "Bradley Hand", "Segoe Print", cursive; color: #24407a; }
+.postcard textarea:focus { outline: none; border: 2px solid var(--ink); background: #fffaf0; }
+.postcard-sides b { font: 700 24px var(--mono); overflow-wrap: anywhere; }
+.postcard .pass-lbl { color: var(--ink-2); }
 .postcard-link { font: 500 12px/1.45 var(--mono); overflow-wrap: anywhere; user-select: all; -webkit-user-select: all; }
-.postcard .row .btn.go { flex: 1; }
-.postcard-told { margin: 0; font-weight: 600; line-height: 1.45; }
-@media (max-width: 460px) { .postcard-sides { grid-template-columns: 1fr; } .postcard-sides textarea { min-height: 96px; } .postcard-sides > div { padding: 12px 0 0; border: 0; border-top: 2px solid var(--line); } }
+.postcard .row .btn.go { flex: 1 1 150px; }
+.postcard-hint { margin: 0; font-size: 13px; line-height: 1.45; color: var(--ink-2); }
+@media (max-width: 560px) { .dialog.postcard { padding: 20px; } .postcard-sides { grid-template-columns: 1fr; gap: 16px; } .postcard figure { width: 200px; margin: 6px auto 0; } .postcard textarea { min-height: 100px; } }
 
 /* 4.5: forgotten passwords */
 .reset-code { font: 700 18px var(--mono); letter-spacing: .06em; text-transform: uppercase; }
@@ -664,3 +671,50 @@ a.btn.widget-show { text-decoration: none; }
 
 /* 4.5: the lounge has its own radio */
 .radio.lounge .radio-channel { color: #ffc64a; }
+
+/* 4.6: private islands */
+.padlock { flex: none; margin-right: 6px; vertical-align: -1px; }
+.world-spot.private .world-tag { background: #ffe9b0; }
+.dialog.where:has(.private) { max-width: 940px; }
+.where-cards:has(.private) { grid-template-columns: repeat(3, 1fr); }
+.where-cards .private .zone-picture { filter: sepia(.45) saturate(1.3); }
+.dialog.private-flight { max-width: 680px; padding: 0; gap: 0; }
+.private-flight .pass-head { height: 42px; font-size: 14px; }
+.private-flight .pass-head button { cursor: pointer; }
+.flight-body { display: grid; grid-template-columns: minmax(0, 1fr) 264px; }
+.flight-list { padding: 16px 18px; min-width: 0; }
+.flight-list ul { list-style: none; margin: 10px 0 0; padding: 2px; max-height: min(330px, 46vh); overflow-y: auto; display: grid; gap: 8px; }
+.flight-list li button { width: 100%; display: flex; align-items: center; gap: 12px; padding: 7px 12px; background: #fff; color: var(--ink); border: 2px solid var(--line); border-radius: 6px; font: inherit; text-align: left; cursor: pointer; }
+.flight-list li button:hover { border-color: var(--ink); }
+.flight-list li button[aria-checked="true"] { border-color: var(--ink); background: var(--accent-soft); }
+.flight-list li button:disabled { opacity: .5; cursor: default; }
+.flight-list li button > span:last-child { display: flex; flex-direction: column; min-width: 0; }
+.tick { flex: none; width: 20px; height: 20px; display: grid; place-items: center; background: #fff; border: 2px solid var(--ink); border-radius: 4px; font: 700 13px var(--sans); }
+[aria-checked="true"] > .tick { background: var(--accent); color: #fff; }
+.flight-stub { border-left: 2px dashed var(--ink); padding: 16px 18px 18px; display: flex; flex-direction: column; gap: 10px; }
+.flight-stub p { margin: 0; line-height: 1.4; }
+.flight-stub .row { margin-top: auto; }
+.flight-stub .btn.go { flex: 1; }
+.seats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 7px; }
+.seat { height: 38px; padding: 0; display: grid; place-items: center; overflow: hidden; border: 2px dashed var(--line); border-radius: 8px 8px 3px 3px; background: #fff; color: var(--ink); font: 700 11px var(--mono); }
+.seat.on { border: 2px solid var(--ink); background: var(--accent-soft); }
+button.seat { cursor: pointer; }
+@media (max-width: 760px) {
+  .where-cards:has(.private) { grid-template-columns: 1fr; }
+  .where-cards:has(.private) canvas, .where-cards:has(.private) .zone-picture { height: 110px; }
+  .flight-body { grid-template-columns: 1fr; }
+  .flight-list ul { max-height: 30vh; }
+  .flight-stub { border-left: 0; border-top: 2px dashed var(--ink); }
+  body:has(.zone) .started-spot { left: 12px; bottom: 88px; }
+}
+
+/* 4.6: invited while on a private island */
+.invites { display: flex; flex-direction: column; gap: 14px; }
+.invites:empty { display: none; }
+.started-who > .btn { align-self: flex-start; margin-top: 12px; }
+.choices { display: grid; gap: 9px; margin-top: 12px; }
+.dialog .choices { margin-top: 0; }
+.choices button { padding: 9px 13px; background: #fff; color: var(--ink); border: 2px solid var(--ink); border-radius: 7px; font: inherit; font-size: 14px; line-height: 1.35; text-align: left; cursor: pointer; }
+.choices button:hover, .choices button:focus-visible { background: var(--accent-soft); }
+.choices button:disabled { opacity: .5; cursor: default; }
+.choices b { display: block; font: 700 15px var(--mono); }

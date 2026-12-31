@@ -159,6 +159,20 @@ postcard (`components/Postcard.tsx`) with your words, the link and the invite co
 can share that code; change it on the Admin page and the old one stops working. When nobody can create an account, the
 postcard is hidden. The share menu needs https.
 
+The link of a postcard shows the card as its picture in Messenger, WhatsApp and other apps. The browser of the sender draws it
+(`lib/postcard-art.ts`) and the server keeps it in `data/postcards/` (`lib/postcards.ts`), under a random name. These apps fetch it
+without a login, so whoever has the link can see the picture. The last 40 cards of each user are kept, for 180 days at most; after that
+the link still works, with the general picture `public/postcard.jpg`. For this the site must be reachable from the internet, on https.
+
+**Private islands** (`lib/private-islands.ts`, `components/PrivateFlight.tsx`): the third card of **Start session** makes a zone
+for the friends you give a seat, at most 12 planes. Only they see it on the map, from the invitation on; "Not now", or no
+answer within 15 minutes, takes it away again. Everybody on it can invite their own friends. It has its own radio, voice messages
+and lounge, and it is erased when the last person leaves. The others see that you study, but not where.
+
+Invited while on a private island, you choose: leave, or invite that friend to your island. When you leave, you meet on the
+friends' zone, on their private island, or on a new one. If your friend has to move too, they are asked first, and both planes
+take off when they accept (`lib/meetings.ts`).
+
 Who is there and at which gate is decided
 in `lib/friends-zone.ts`. On the Admin page you can send three example friends to the zone to try it alone.
 
@@ -368,7 +382,7 @@ maker (Apple, Google, Mozilla or Microsoft), encrypted for that browser, so the 
 ## Airport journey
 
 Off until it is switched on in **Settings → Session**. The user chooses a departure airport on the map and how often to reach
-another one (every 10 minutes to every hour). `lib/journey.ts` picks an airport whose flight takes about the time studied: 40
+another one (every 10 minutes to every hour). The buttons on the map zoom in until the airports show their codes; drag, pinch and Ctrl or ⌘ + wheel work too. `lib/journey.ts` picks an airport whose flight takes about the time studied: 40
 minutes plus the distance at 780 km/h. The letters show next to the timer, in the widget, and to friends who may see
 the timer. Each session goes to other places.
 
@@ -440,9 +454,11 @@ lib/studying.ts      the follow-me car of whoever is studying
 lib/flight.ts        the path and speed of the flight between two islands
 lib/flight-film.ts   the look of the flight: the tilted plane, its shadow and the clouds
 lib/friends-zone.ts  who shares the friends' zone, at which gate, and who lands first
+lib/private-islands.ts  private islands: who may see them
 lib/zone-chat.ts     the tower radio of the zone (people-colors.ts: one colour per person)
 lib/voice.ts         voice messages: who may hear them, and erasing them (radio-voice.ts: the radio sound, in the browser; public/voice-recorder.js: reads the microphone)
 lib/resets.ts        forgotten passwords: the request, the checks and the code
+lib/postcards.ts     the picture of an invitation link (postcard-art.ts: draws it, in the browser)
 lib/lounge.ts        breaks in the lounge (lounge-scene.ts: its picture)
 lib/push.ts          alerts with the app closed (alerts.ts: the browser side)
 lib/widget-key.ts    the timer page in Safari for the app of the Home Screen

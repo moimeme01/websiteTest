@@ -32,7 +32,14 @@ const inside = (x: number, y: number, r: number[]) => {
 };
 const plain = (s: string) => s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
 
-/** Choose where the journey starts: a country on the map, then an airport. Or search. */
+/** The closest zoom, in points per degree. */
+const MAX_K = 160;
+const near01 = (v: number) => Math.max(0, Math.min(1, v));
+
+/**
+ * Choose where the journey starts: a country on the map, then an airport. Or
+ * zoom in until the airports have their names, and click one. Or search.
+ */
 export default function AirportPicker({ value, onPick }: { value: string; onPick: (a: Airport) => void }) {
   const chosen = airport(value);
   const [lands, setLands] = useState<Land[] | null>(null);
@@ -44,6 +51,11 @@ export default function AirportPicker({ value, onPick }: { value: string; onPick
   const box = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
   const height = Math.round(Math.min(420, Math.max(240, width * 0.5)));
+  /** Where I zoomed or moved to. Null: the whole world, or the chosen country. */
+  const [pan, setPan] = useState<View | null>(null);
+  const fingers = useRef(new Map<number, { x: number; y: number }>());
+  /** The last press moved the map: it is not a click. */
+  const moved = useRef(false);
 
   useEffect(() => {
     loadWorld().then(setLands, () => setFailed(true));
@@ -65,8 +77,8 @@ export default function AirportPicker({ value, onPick }: { value: string; onPick
   }, []);
 
   /** The whole world, or the main land of one country with its airports. */
-  const view = useMemo<View>(() => {
-    const whole = { lon: 10, lat: 24, k: Math.max(width / 350, height / 178) };
+  const whole = useMemo<View>(() => ({ lon: 10, lat: 24, k: Math.max(width / 350, height / 178) || 1 }), [width, height]);
+  const base = useMemo<View>(() => {
     if (!country || !width) return whole;
     const main = lands?.find((l) => l[0] === country)?.[1][0];
     const xs: number[] = [];
@@ -81,9 +93,16 @@ export default function AirportPicker({ value, onPick }: { value: string; onPick
     const lat = (y0 + y1) / 2;
     const flat = Math.cos((lat * Math.PI) / 180);
     return { lon: (x0 + x1) / 2, lat, k: Math.min(70, (width - 70) / Math.max(0.5, (x1 - x0) * flat), (height - 50) / Math.max(0.5, y1 - y0)) };
-  }, [country, lands, here, width, height]);
-  /** Narrower towards the poles when one country is shown. */
-  const flat = country ? Math.max(0.2, Math.cos((view.lat * Math.PI) / 180)) : 0.9;
+  }, [country, lands, here, width, height, whole]);
+  const view = pan ?? base;
+  /** Near enough for the names of the airports. */
+  const close = pan ? pan.k >= whole.k * 3.2 : !!country;
+  /** Narrower towards the poles, the more the closer the map is. */
+  const flatOf = (v: View) => {
+    const c = Math.max(0.2, Math.cos((v.lat * Math.PI) / 180));
+    return v === base && country ? c : 0.9 + (c - 0.9) * near01(Math.log(v.k / whole.k) / Math.log(3));
+  };
+  const flat = flatOf(view);
   const X = (lon: number) => width / 2 + (lon - view.lon) * view.k * flat;
   const Y = (lat: number) => height / 2 - (lat - view.lat) * view.k;
 
@@ -100,10 +119,11 @@ export default function AirportPicker({ value, onPick }: { value: string; onPick
     g.fillStyle = "rgba(255,255,255,.35)";
     for (let i = 0; i < (width * height) / 9000; i++) g.fillRect((i * 137.5) % width, (i * 71.3) % height, 12, 2);
     const lit = hover || country;
+    const alone = !!country && !pan;
     const shape = (l: Land) => {
       g.beginPath();
       // Land that goes over the edge of the world comes back on the other side.
-      for (const shift of country ? [0] : [0, 360, -360])
+      for (const shift of alone ? [0] : [0, 360, -360])
         for (const r of l[1]) {
           if (shift && !r.some((v, i) => i % 2 === 0 && Math.abs(v + shift - view.lon) < 180)) continue;
           for (let i = 0; i < r.length; i += 2) g[i ? "lineTo" : "moveTo"](X(r[i] + shift), Y(r[i + 1]));
@@ -128,7 +148,7 @@ export default function AirportPicker({ value, onPick }: { value: string; onPick
       g.lineWidth = on ? 1.6 : 0.7;
       g.stroke();
     }
-    if (!country) {
+    if (!close) {
       g.fillStyle = "#1d1d1b";
       for (const a of AIRPORTS) g.fillRect(X(a.lon) - 0.8, Y(a.lat) - 0.8, 1.6, 1.6);
       if (chosen) {
@@ -142,7 +162,8 @@ export default function AirportPicker({ value, onPick }: { value: string; onPick
       }
       return;
     }
-    const spots = here.map((a) => ({ a, x: X(a.lon), y: Y(a.lat), on: a === chosen })).sort((p, q) => Number(q.on) - Number(p.on));
+    const seen = pan ? AIRPORTS.filter((a) => X(a.lon) > -9 && X(a.lon) < width + 9 && Y(a.lat) > -9 && Y(a.lat) < height + 9) : here;
+    const spots = seen.map((a) => ({ a, x: X(a.lon), y: Y(a.lat), on: a === chosen })).sort((p, q) => Number(q.on) - Number(p.on));
     for (const p of spots) {
       g.beginPath();
       g.arc(p.x, p.y, p.on ? 6 : 3.5, 0, 7);
@@ -162,6 +183,8 @@ export default function AirportPicker({ value, onPick }: { value: string; onPick
       const h = size + 6;
       for (const [dx, dy] of [[9, -h / 2], [-w - 9, -h / 2], [-w / 2, -h - 8], [-w / 2, 9], [8, 3], [8, -h - 3], [-w - 8, 3], [-w - 8, -h - 3]]) {
         const [x, y] = [p.x + dx, p.y + dy];
+        // The zoom buttons stay free.
+        if (x + w > width - 54 && y < 132) continue;
         if (x < 3 || y < 3 || x + w > width - 3 || y + h > height - 3) continue;
         // The chosen one always gets its name.
         if (!p.on && used.some((u) => x < u[0] + u[2] + 3 && u[0] < x + w + 3 && y < u[1] + u[3] + 3 && u[1] < y + h + 3)) continue;
@@ -177,7 +200,59 @@ export default function AirportPicker({ value, onPick }: { value: string; onPick
       }
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [lands, width, height, view, country, hover, chosen, here]);
+  }, [lands, width, height, view, close, country, hover, chosen, here]);
+
+  /* ---- Zoom and move ---- */
+  /** Never past the edges of the world, never smaller than it. */
+  const limit = (v: View): View | null => {
+    const k = Math.min(MAX_K, v.k);
+    if (k <= whole.k * 1.01 && !country) return null;
+    const n = { ...v, k: Math.max(whole.k, k) };
+    const [w, h] = [Math.max(0, 175 - width / 2 / n.k / flatOf(n)), Math.max(0, 89 - height / 2 / n.k)];
+    return { k: n.k, lon: Math.max(whole.lon - w, Math.min(whole.lon + w, n.lon)), lat: Math.max(whole.lat - h, Math.min(whole.lat + h, n.lat)) };
+  };
+  /** `f` times closer; the point (px, py) of the map stays where it is. */
+  const zoomed = (v: View, f: number, px = width / 2, py = height / 2) => {
+    const k = Math.max(whole.k, Math.min(MAX_K, v.k * f));
+    const [lon, lat] = [v.lon + (px - width / 2) / v.k / flatOf(v), v.lat - (py - height / 2) / v.k];
+    const n = { k, lat: lat + (py - height / 2) / k, lon: 0 };
+    return limit({ ...n, lon: lon - (px - width / 2) / k / flatOf(n) });
+  };
+  const run = useRef(0);
+  const rest = () => cancelAnimationFrame(run.current);
+  useEffect(() => rest, []);
+  /** A button: glide there. */
+  const zoomBy = (f: number) => {
+    rest();
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return setPan(zoomed(view, f));
+    const from = view;
+    const t0 = performance.now();
+    const step = (now: number) => {
+      const t = near01((now - t0) / 220);
+      setPan(zoomed(from, Math.pow(f, t * (2 - t))));
+      if (t < 1) run.current = requestAnimationFrame(step);
+    };
+    run.current = requestAnimationFrame(step);
+  };
+  const seeAll = () => {
+    rest();
+    setPan(null);
+    setCountry("");
+  };
+  const byWheel = useRef((_: WheelEvent) => {});
+  byWheel.current = (e) => {
+    if (!e.ctrlKey && !e.metaKey) return; // plain scrolling still scrolls the page
+    e.preventDefault();
+    rest();
+    const r = canvas.current!.getBoundingClientRect();
+    setPan(zoomed(view, Math.exp(-e.deltaY * 0.01), e.clientX - r.left, e.clientY - r.top));
+  };
+  useEffect(() => {
+    const el = canvas.current!;
+    const on = (e: WheelEvent) => byWheel.current(e);
+    el.addEventListener("wheel", on, { passive: false });
+    return () => el.removeEventListener("wheel", on);
+  }, []);
 
   const at = (e: React.MouseEvent) => {
     const r = canvas.current!.getBoundingClientRect();
@@ -190,27 +265,57 @@ export default function AirportPicker({ value, onPick }: { value: string; onPick
   };
   const nearest = (px: number, py: number) => {
     let hit: { a: Airport; d: number } | null = null;
-    for (const a of country ? here : AIRPORTS) {
+    for (const a of country && !pan ? here : AIRPORTS) {
       const d = Math.hypot(X(a.lon) - px, Y(a.lat) - py);
-      if (d < (country ? 18 : 12) && (!hit || d < hit.d)) hit = { a, d };
+      if (d < (close ? 18 : 12) && (!hit || d < hit.d)) hit = { a, d };
     }
     return hit?.a ?? null;
   };
   const click = (e: React.MouseEvent) => {
+    if (moved.current) return;
     const [x, y] = at(e);
     const near = nearest(x, y);
-    if (country && near) return onPick(near);
+    if (close && near) return onPick(near);
     // On the world, an airport on a small island stands for its country.
     const c = countryAt(x, y) || near?.country || "";
-    if (c) setCountry(c);
+    if (c) {
+      setCountry(c);
+      // Close already: the map stays, the list under it changes.
+      if (!close) setPan(null);
+    }
     setHover("");
   };
-  const move = (e: React.PointerEvent) => {
-    if (e.pointerType === "touch") return;
+  const down = (e: React.PointerEvent) => {
+    if (e.button !== 0) return;
+    if (!fingers.current.size) moved.current = false;
     const [x, y] = at(e);
+    fingers.current.set(e.pointerId, { x, y });
+  };
+  const up = (e: React.PointerEvent) => void fingers.current.delete(e.pointerId);
+  const move = (e: React.PointerEvent) => {
+    const [x, y] = at(e);
+    const was = fingers.current.get(e.pointerId);
+    if (was) {
+      const other = [...fingers.current].find(([id]) => id !== e.pointerId)?.[1];
+      if (!moved.current && !other && Math.hypot(x - was.x, y - was.y) < 5) return;
+      if (!moved.current) rest();
+      moved.current = true;
+      setHover("");
+      canvas.current!.setPointerCapture(e.pointerId);
+      fingers.current.set(e.pointerId, { x, y });
+      setPan((p) => {
+        const v = p ?? base;
+        // Two fingers: their distance zooms.
+        if (other) return zoomed(v, Math.hypot(x - other.x, y - other.y) / Math.max(1, Math.hypot(was.x - other.x, was.y - other.y)), (x + other.x) / 2, (y + other.y) / 2);
+        return limit({ ...v, lon: v.lon - (x - was.x) / v.k / flatOf(v), lat: v.lat + (y - was.y) / v.k });
+      });
+      canvas.current!.style.cursor = "grabbing";
+      return;
+    }
+    if (e.pointerType === "touch") return;
     const c = countryAt(x, y);
     setHover(c === country ? "" : c);
-    canvas.current!.style.cursor = c || nearest(x, y) ? "pointer" : "default";
+    canvas.current!.style.cursor = (close ? nearest(x, y) : c || nearest(x, y)) ? "pointer" : pan ? "grab" : c ? "pointer" : "default";
   };
 
   const q = plain(text.trim());
@@ -221,6 +326,8 @@ export default function AirportPicker({ value, onPick }: { value: string; onPick
   }, [q]);
   const pick = (a: Airport) => {
     setText("");
+    rest();
+    setPan(null);
     setCountry(a.country);
     onPick(a);
   };
@@ -236,7 +343,7 @@ export default function AirportPicker({ value, onPick }: { value: string; onPick
       <div className="row wrap">
         <input className="in" type="search" style={{ flex: "1 1 220px", width: "auto" }} value={text} onChange={(e) => setText(e.target.value)} placeholder="Search a city, a country or a code" aria-label="Search an airport" />
         {country && (
-          <button type="button" className="btn ghost" onClick={() => setCountry("")}>
+          <button type="button" className="btn ghost" onClick={seeAll}>
             Whole world
           </button>
         )}
@@ -247,14 +354,27 @@ export default function AirportPicker({ value, onPick }: { value: string; onPick
         </div>
       )}
       <div className="picker-map" ref={box} style={{ height: height + 4 }}>
-        <canvas ref={canvas} style={{ width: "100%", height }} role="img" aria-label={country ? `Map of ${countryName(country)} with ${here.length} airports. They are also in the list below.` : "Map of the world. Click a country, or use the search."} onClick={click} onPointerMove={move} onPointerLeave={() => setHover("")} />
+        <canvas ref={canvas} style={{ width: "100%", height, touchAction: pan ? "none" : "pan-y" }} role="img" aria-label={country ? `Map of ${countryName(country)} with ${here.length} airports. They are also in the list below.` : "Map of the world. Click a country, or use the search."} onClick={click} onPointerDown={down} onPointerUp={up} onPointerCancel={up} onPointerMove={move} onPointerLeave={() => setHover("")} />
         {!lands && <span className="picker-note">{failed ? "The map could not be loaded. The search still works." : "Loading the map…"}</span>}
         {lands && (hover || country) && (
           <span className="picker-note">
             {countryName(hover || country)} · {counts.get(hover || country) ?? 0} {counts.get(hover || country) === 1 ? "airport" : "airports"}
           </span>
         )}
-        {lands && !hover && !country && <span className="picker-note">Choose a country</span>}
+        {lands && !hover && !country && <span className="picker-note">{close ? "Choose an airport" : "Choose a country, or zoom in"}</span>}
+        <div className="zoom-ctl">
+          <button type="button" onClick={() => zoomBy(1.8)} disabled={view.k >= MAX_K} aria-label="Zoom in" title="Zoom in">
+            +
+          </button>
+          <button type="button" onClick={() => zoomBy(1 / 1.8)} disabled={view.k <= whole.k * 1.01} aria-label="Zoom out" title="Zoom out">
+            −
+          </button>
+          <button type="button" onClick={seeAll} disabled={!country && !pan} aria-label="See the whole world" title="See the whole world">
+            <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="2">
+              <path d="M1 5V1h4M9 1h4v4M13 9v4H9M5 13H1V9" />
+            </svg>
+          </button>
+        </div>
       </div>
       {!q && country && <div className="pills picker-list">{here.map(button)}</div>}
     </div>

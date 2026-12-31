@@ -6,6 +6,7 @@ import TowerRadio from "@/components/TowerRadio";
 import ZoneCanvas, { type Speaks } from "@/components/ZoneCanvas";
 import LoungeCanvas, { resting } from "@/components/LoungeCanvas";
 import { askBreak } from "@/components/AfterStudy";
+import Padlock from "@/components/Padlock";
 import WalkieTalkie from "@/components/WalkieTalkie";
 import InviteFriends from "@/components/InviteFriends";
 import BoardingPass from "@/components/BoardingPass";
@@ -20,7 +21,7 @@ import { useSocial } from "@/components/SocialProvider";
 import { useNight } from "@/components/useNight";
 import { takeZoneJob } from "@/components/StartChoice";
 import { api } from "@/lib/client";
-import { ZONE } from "@/lib/zone";
+import { islandKey } from "@/lib/zone";
 import { cssAt } from "@/lib/people-colors";
 import type { ZoneChat, ZoneMessage } from "@/lib/zone-chat";
 import type { ZoneMember, ZoneState } from "@/lib/friends-zone";
@@ -151,7 +152,7 @@ export default function ZoneView({ me, first, landed, start }: { me: WorldAirpor
     if (c.messages.length) setChat((old) => (c.messages[c.messages.length - 1].id === old[old.length - 1]?.id ? old : [...old.filter((o) => !c.messages.some((m) => m.id === o.id)), ...c.messages].sort((a, b) => a.at - b.at || a.id - b.id).slice(-80)));
   }, [takeVoices]);
   const call = useCallback(
-    async (body: Record<string, boolean | number>) => {
+    async (body: Record<string, boolean | number | null>) => {
       try {
         const s = await api<ZoneState & { chat: ZoneChat }>("/api/zone", "POST", body);
         if (gone.current) return;
@@ -210,9 +211,10 @@ export default function ZoneView({ me, first, landed, start }: { me: WorldAirpor
     // A reload must not land again.
     window.history.replaceState(null, "", window.location.pathname);
     (async () => {
-      if (landed) await call({ parked: true });
+      if (landed) await call({ parked: true, island: first.island });
       if (start) await act("start", 0, takeZoneJob());
     })();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [landed, start, act, call]);
 
   // Still here. Also at once when the timer starts or stops, so the others see it.
@@ -283,7 +285,7 @@ export default function ZoneView({ me, first, landed, start }: { me: WorldAirpor
   if (home)
     return (
       <div className="zone">
-        <WorldMap full airports={[me]} plane={me.plane} zone={state} flight={{ from: ZONE, to: me.username }} onArrived={() => router.push(active ? "/focus" : "/world")} />
+        <WorldMap full airports={[me]} plane={me.plane} zones={[state]} flight={{ from: islandKey(state.island), to: me.username }} onArrived={() => router.push(active ? "/focus" : "/world")} />
         {active && (
           <div className="zone-clock flight-clock" role="timer" aria-label="Session time">
             {fmtClock(elapsed)}
@@ -334,7 +336,7 @@ export default function ZoneView({ me, first, landed, start }: { me: WorldAirpor
       {known && !lounge && <ZoneCanvas state={state} night={night} landed={landed && !rest} myStatus={mine} says={says} speaks={speaks} edit={edit} />}
       <header className="zone-top">
         <div>
-          <h1>{lounge ? "Lounge" : night ? "Campfire" : "Friends' zone"}</h1>
+          <h1>{lounge ? "Lounge" : state.island ? <><Padlock />Private island</> : night ? "Campfire" : "Friends' zone"}</h1>
           <span>
             {lounge ? `${resting(state).length === 1 ? "1 person" : `${resting(state).length} people`} on a break · ${studying} studying` : `${state.gates} ${night ? "stands" : "gates"} · ${studying === 1 ? "1 person" : `${studying} people`} studying`}
           </span>
@@ -385,7 +387,7 @@ export default function ZoneView({ me, first, landed, start }: { me: WorldAirpor
           <TowerRadio
             key={rest ? "lounge" : "gates"}
             title={rest ? "Lounge radio" : undefined}
-            label={rest ? "Chat of the lounge" : "Chat of the friends' zone"}
+            label={rest ? "Chat of the lounge" : state.island ? "Chat of the private island" : "Chat of the friends' zone"}
             channel={rest ? "121.7 MHz" : "118.4 MHz"}
             lines={lines}
             ask={voice.question}
@@ -412,7 +414,7 @@ export default function ZoneView({ me, first, landed, start }: { me: WorldAirpor
           </button>
         </li>
       </ul>
-      {inviting && <InviteFriends night={night} onClose={() => setInviting(false)} />}
+      {inviting && <InviteFriends night={night} secret={!!state.island} onClose={() => setInviting(false)} />}
     </div>
   );
 }

@@ -1,14 +1,11 @@
-import { redirect } from "next/navigation";
+import SignUp from "../../SignUp";
+import { linkPreview, plainCode } from "@/lib/postcards";
 
-/** The short link of an invitation: the sign-up form with the code filled in. */
+export const dynamic = "force-dynamic";
+
+/** The link of an invitation without a postcard: the sign-up form with the code filled in. */
+export const generateMetadata = () => linkPreview();
+
 export default async function JoinPage({ params }: { params: Promise<{ code: string }> }) {
-  const { code } = await params;
-  // The code arrives as it is in the address.
-  let plain = code;
-  try {
-    plain = decodeURIComponent(code);
-  } catch {
-    /* not encoded */
-  }
-  redirect(`/register?code=${encodeURIComponent(plain)}`);
+  return <SignUp invite={plainCode((await params).code)} />;
 }

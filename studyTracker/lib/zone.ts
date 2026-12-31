@@ -25,6 +25,9 @@ export type ZoneKind = "terminal" | "camp";
 
 /** The zone's place in a trip of the friends map, where the others are usernames. */
 export const ZONE = "*zone";
+/** The same for a private island. */
+export const islandKey = (island: number | null) => (island === null ? ZONE : `${ZONE}:${island}`);
+export const isIsland = (key: string) => key.startsWith(ZONE);
 
 const ALL = Object.values(PLANE_MODELS).flat();
 /** Longest plane, and widest wing (from the body's middle to its tip). */

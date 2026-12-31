@@ -16,7 +16,8 @@ import type { IsoModel } from "./iso";
 import type { WarTag } from "./war";
 import { voicesFor, type VoiceMessage } from "./voice";
 import { invitesFor, type ZoneInvite } from "./zone-invites";
-import { inZone, keepAtZone, leaveZone, myRest, type Rest } from "./friends-zone";
+import { meetingsOf, type Meetings } from "./meetings";
+import { inZone, islandOf, keepAtZone, leaveZone, myRest, type Rest } from "./friends-zone";
 
 /** Someone's plane of the week, ready for the gate scene. */
 export type GatePlane = {
@@ -344,11 +345,11 @@ export function visitsTo(uid: number): Visit[] {
 }
 
 /** What every page checks now and then: requests, planes parked at my gate, planes on their way to it, and friends who study. */
-export function pulse(uid: number): { /** Friends with an account, example ones included. */ friends: number; /** My plane is at the friends' zone. */ inZone: boolean; /** Voice messages sent there, while my plane is there. */ voices: VoiceMessage[]; requests: number; visitors: Visitor[]; incoming: Person[]; visits: Visit[]; /** Invitations to the friends' zone. */ invites: ZoneInvite[]; /** My break in the lounge. */ rest: Rest | null; studying: StudyStart[] } {
+export function pulse(uid: number): { /** Friends with an account, example ones included. */ friends: number; /** My plane is at the friends' zone or on a private island. */ inZone: boolean; /** Which private island (null: none). */ island: number | null; /** Voice messages sent there, while my plane is there. */ voices: VoiceMessage[]; requests: number; visitors: Visitor[]; incoming: Person[]; visits: Visit[]; /** Invitations to the friends' zone. */ invites: ZoneInvite[]; /** Places to meet, see lib/meetings.ts. */ meetings: Meetings; /** My break in the lounge. */ rest: Rest | null; studying: StudyStart[] } {
   const n = (db().prepare("SELECT COUNT(*) n FROM friendships f JOIN users u ON u.id = f.from_id WHERE f.to_id = ? AND f.accepted = 0 AND u.disabled = 0").get(uid) as { n: number }).n;
   const incoming = guestsOf(uid, false).map((u) => ({ username: u.username, name: u.name, demo: !!u.is_demo }));
   const friends = (db().prepare(`SELECT COUNT(*) n FROM friendships f JOIN users u ON u.id = CASE WHEN f.from_id = @uid THEN f.to_id ELSE f.from_id END WHERE f.accepted = 1 AND (f.from_id = @uid OR f.to_id = @uid) AND u.disabled = 0 AND ${visibleUser()}`).get({ uid }) as { n: number }).n;
   const zone = inZone(uid);
   if (zone) keepAtZone(uid);
-  return { friends, inZone: zone, voices: zone ? voicesFor(uid) : [], requests: n, incoming, visits: visitsTo(uid), invites: invitesFor(uid), rest: zone ? myRest(uid) : null, studying: studyStarts(uid), visitors: visitorsOf(uid).map((u) => ({ username: u.username, name: u.name, demo: !!u.is_demo, plane: travelPlane(u.id), status: statusOf(u) })) };
+  return { friends, inZone: zone, island: zone ? islandOf(uid) : null, voices: zone ? voicesFor(uid) : [], requests: n, incoming, visits: visitsTo(uid), invites: invitesFor(uid), meetings: meetingsOf(uid), rest: zone ? myRest(uid) : null, studying: studyStarts(uid), visitors: visitorsOf(uid).map((u) => ({ username: u.username, name: u.name, demo: !!u.is_demo, plane: travelPlane(u.id), status: statusOf(u) })) };
 }

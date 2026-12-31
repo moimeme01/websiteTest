@@ -75,7 +75,7 @@ export default function Session({ settings }: { settings: Settings }) {
           <>
             <div className="field">
               Departure
-              <span className="hint">{start ? `${start.code} · ${start.city}, ${countryName(start.country)}` : "Click a country on the map, then an airport."}</span>
+              <span className="hint">{start ? `${start.code} · ${start.city}, ${countryName(start.country)}` : "Click a country or zoom in, then click an airport."}</span>
               <AirportPicker value={from} onPick={(a) => { setFrom(a.code); put(trip, { departure: a.code }); }} />
             </div>
             <div className="field" role="group" aria-label="A new airport every">

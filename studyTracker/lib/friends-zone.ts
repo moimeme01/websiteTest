@@ -6,11 +6,15 @@
  * friend to friend among the people who are there now: with the friendships
  * A–B, A–D and D–C, the four of them share one airport with four gates. Two
  * groups that nobody links never see each other.
+ *
+ * A private island (lib/private-islands.ts) is a zone of its own, with everybody
+ * who is on it. `island` is its number, or null for the friends' zone.
  */
 import { db, getAppSettings, visibleUser } from "./db";
 import { BREAK_GRACE_MS } from "@/config/lounge";
 import { HttpError, userById, type User } from "./auth";
 import { currentSession, durationMs } from "./data";
+import { addGuest, guestCame, islandsFor, makeIsland, maySee } from "./private-islands";
 import { statusOf, travelPlane, type GatePlane, type Person, type Status } from "./social";
 
 /** A break in the lounge. */
@@ -36,6 +40,8 @@ export type ZoneMember = Person & {
   rest: Rest | null;
 };
 export type ZoneState = {
+  /** Number of the private island, or null: the friends' zone. */
+  island: number | null;
   gates: number;
   /** Everybody there or on the way, you included if you are. */
   members: ZoneMember[];
@@ -45,7 +51,7 @@ export type ZoneState = {
   myGate: number;
 };
 
-type Row = { user_id: number; gate: number; since: number; until: number; arrived: number; session_id: number | null; owner: number | null; /** When it asked to land, and when it was allowed to. */ approach: number | null; cleared: number | null; break_from: number | null; break_until: number | null };
+type Row = { user_id: number; gate: number; since: number; until: number; arrived: number; session_id: number | null; owner: number | null; island: number | null; /** When it asked to land, and when it was allowed to. */ approach: number | null; cleared: number | null; break_from: number | null; break_until: number | null };
 
 /** How long a plane stays after its page was closed without a running session. */
 const STAY_MS = 90_000;
@@ -72,6 +78,8 @@ function present(): Row[] {
   db()
     .prepare("DELETE FROM zone WHERE until < ? AND break_until IS NULL AND (session_id IS NULL OR NOT EXISTS (SELECT 1 FROM sessions s WHERE s.id = zone.session_id AND s.end_at IS NULL))")
     .run(now);
+  // Nobody left on a private island: it is gone, with its guests and invitations. (Example friends do not keep it.)
+  db().prepare("DELETE FROM islands WHERE NOT EXISTS (SELECT 1 FROM zone z WHERE z.island = islands.id AND z.owner IS NULL)").run();
   const rows = db().prepare(`SELECT z.* FROM zone z JOIN users u ON u.id = z.user_id WHERE u.disabled = 0 AND ${visibleUser()} ORDER BY z.since, z.user_id`).all() as Row[];
   landDemo(rows);
   return rows;
@@ -85,13 +93,14 @@ const runwayBusy = (rows: Row[], now: number) => rows.some((r) => !r.arrived && 
 /** Example friends in the air land in their turn, like everybody. Changes `rows` too. */
 function landDemo(rows: Row[]) {
   const now = Date.now();
-  for (const owner of new Set(rows.filter((r) => r.owner && !r.arrived).map((r) => r.owner!))) {
+  const flying = rows.filter((r) => r.owner && !r.arrived);
+  for (const { owner, island } of flying.filter((r, i) => flying.findIndex((o) => o.owner === r.owner && o.island === r.island) === i)) {
     for (const r of rows)
-      if (r.owner === owner && !r.arrived && r.cleared && r.cleared < now - DEMO_LAND_MS) {
+      if (r.owner === owner && r.island === island && !r.arrived && r.cleared && r.cleared < now - DEMO_LAND_MS) {
         r.arrived = 1;
         db().prepare("UPDATE zone SET arrived = 1 WHERE user_id = ?").run(r.user_id);
       }
-    const group = groupOf(owner, rows).rows;
+    const group = groupOf(owner!, rows, island).rows;
     const next = waiting(group)[0];
     if (!next?.owner || runwayBusy(group, now)) continue;
     next.cleared = now;
@@ -99,10 +108,18 @@ function landDemo(rows: Row[]) {
   }
 }
 
+/** Where my plane is, or is flying to: a private island, or null (the friends' zone, or nowhere). */
+const placeOf = (uid: number, rows: Row[]) => rows.find((r) => r.user_id === uid)?.island ?? null;
+export const islandOf = (uid: number) => placeOf(uid, present());
+
 type Group = { rows: Row[]; gate: Map<number, number>; /** Through whom each person was reached. */ via: Map<number, number>; mine: number };
 
-/** Everybody linked to `uid` from friend to friend, each with a gate of their own. */
-function groupOf(uid: number, rows = present()): Group {
+/**
+ * Everybody linked to `uid` from friend to friend, each with a gate of their
+ * own. On a private island: everybody there. Without `island`: where I am.
+ */
+function groupOf(uid: number, all = present(), island = placeOf(uid, all)): Group {
+  const rows = all.filter((r) => r.island === island);
   const real = rows.filter((r) => !r.owner);
   const ids = new Set(real.map((r) => r.user_id).concat(uid));
   const links = db().prepare("SELECT from_id a, to_id b FROM friendships WHERE accepted = 1").all() as { a: number; b: number }[];
@@ -116,7 +133,7 @@ function groupOf(uid: number, rows = present()): Group {
   const todo = [uid];
   for (const cur of todo) for (const n of next.get(cur) ?? []) if (!via.has(n)) via.set(n, cur), todo.push(n);
   // Example friends link nobody: they come with the person who asked for them.
-  const group = rows.filter((r) => via.has(r.owner ?? r.user_id));
+  const group = island ? rows : rows.filter((r) => via.has(r.owner ?? r.user_id));
   // Two groups that become one can have a gate twice: whoever was there first keeps it.
   const taken = new Set<number>();
   const gate = new Map<number, number>();
@@ -140,8 +157,11 @@ function groupOf(uid: number, rows = present()): Group {
 
 export const zoneGroup = (uid: number) => groupOf(uid);
 
-export function zoneState(uid: number): ZoneState {
-  const { rows, gate, via, mine } = groupOf(uid);
+/** `island`: this place, instead of where I am. Ask `maySee` first. */
+export function zoneState(uid: number, island?: number | null): ZoneState {
+  const all = present();
+  const place = island === undefined ? placeOf(uid, all) : island;
+  const { rows, gate, via, mine } = groupOf(uid, all, place);
   const pair = db().prepare("SELECT accepted FROM friendships WHERE (from_id = ? AND to_id = ?) OR (from_id = ? AND to_id = ?)");
   const line = waiting(rows).map((r) => r.user_id);
   const members = rows.flatMap((r): ZoneMember[] => {
@@ -169,7 +189,13 @@ export function zoneState(uid: number): ZoneState {
       },
     ];
   });
-  return { gates: Math.max(MIN_GATES, mine + 1, ...members.map((m) => m.gate + 1)), members, joined: gate.has(uid), myGate: mine };
+  return { island: place, gates: Math.max(MIN_GATES, mine + 1, ...members.map((m) => m.gate + 1)), members, joined: gate.has(uid), myGate: mine };
+}
+
+/** The private islands on my map. Nobody else learns that they exist. */
+export function privateIslands(uid: number): ZoneState[] {
+  present();
+  return islandsFor(uid).map((id) => zoneState(uid, id));
 }
 
 /** Example friends take a break of 5 minutes in every quarter of an hour, each at another moment. */
@@ -206,25 +232,36 @@ export function keepAtZone(uid: number) {
   db().prepare("UPDATE zone SET until = MAX(until, ?) WHERE user_id = ? AND arrived = 1 AND owner IS NULL").run(Date.now() + STAY_MS, uid);
 }
 
-/** Take off to the zone (`arrived` false), or land there. `stay`: only if my plane is still there. */
-export function joinZone(me: User, arrived: boolean, stay = false) {
+/**
+ * Take off to the zone (`arrived` false), or land there. `stay`: only if my plane is still there.
+ * `to`: a private island, "new" for a new one, or null for the friends' zone. Without it: where I am.
+ */
+export function joinZone(me: User, arrived: boolean, stay = false, to?: number | "new" | null) {
   db()
     .transaction(() => {
-      const g = groupOf(me.id);
+      const all = present();
+      const was = all.find((r) => r.user_id === me.id);
+      if (!was && stay) return;
+      if (typeof to === "number" && !maySee(me.id, to)) throw new HttpError("This private island is gone, or your invitation has ended.", 410);
+      const island = to === "new" ? makeIsland(me.id) : to === undefined || stay ? (was?.island ?? null) : to;
+      const g = groupOf(me.id, all, island);
       const row = g.rows.find((r) => r.user_id === me.id);
-      if (!row && stay) return;
-      if (!row && g.rows.length >= MAX_GATES) throw new HttpError(`The friends' zone is full: ${MAX_GATES} planes are there.`, 409);
+      if (!row && g.rows.length >= MAX_GATES) throw new HttpError(`${island ? "This private island" : "The friends' zone"} is full: ${MAX_GATES} planes are there.`, 409);
+      // From one island to another: what I sent from there ends, and so does my break.
+      if (was && !row) db().prepare("DELETE FROM zone WHERE user_id = ?").run(me.id);
+      if (!row) for (const t of ["zone_invites", "meetings"]) db().prepare(`DELETE FROM ${t} WHERE from_id = ?`).run(me.id);
+      if (island) guestCame(island, me.id);
       const cur = currentSession(me.id);
       const running = cur && !cur.end_at ? cur.id : null;
       const now = Date.now();
       const landed = arrived || !!row?.arrived;
       db()
-        .prepare("INSERT INTO zone (user_id, gate, since, until, arrived, session_id) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(user_id) DO UPDATE SET gate = excluded.gate, until = excluded.until, arrived = excluded.arrived, session_id = excluded.session_id, approach = NULL, cleared = NULL")
-        .run(me.id, g.mine, row?.since ?? now, now + (landed ? STAY_MS : FLIGHT_MS), landed ? 1 : 0, landed ? running : null);
+        .prepare("INSERT INTO zone (user_id, gate, since, until, arrived, session_id, island) VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT(user_id) DO UPDATE SET gate = excluded.gate, until = excluded.until, arrived = excluded.arrived, session_id = excluded.session_id, approach = NULL, cleared = NULL")
+        .run(me.id, g.mine, row?.since ?? now, now + (landed ? STAY_MS : FLIGHT_MS), landed ? 1 : 0, landed ? running : null, island);
       // A plane is only in one place.
       db().prepare("DELETE FROM visits WHERE visitor_id = ?").run(me.id);
-      // I am coming: every invitation is answered.
-      db().prepare("UPDATE zone_invites SET answered = 1 WHERE to_id = ? AND answered = 0").run(me.id);
+      // I am coming: every invitation is answered. (While I am there, a new one to another island stays open.)
+      if (!row) db().prepare("UPDATE zone_invites SET answered = 1 WHERE to_id = ? AND answered = 0").run(me.id);
     })
     .immediate();
 }
@@ -251,7 +288,7 @@ export function askToLand(me: User): boolean {
 
 export function leaveZone(uid: number) {
   db().prepare("DELETE FROM zone WHERE user_id = ? AND owner IS NULL").run(uid);
-  db().prepare("DELETE FROM zone_invites WHERE from_id = ?").run(uid);
+  for (const t of ["zone_invites", "meetings"]) db().prepare(`DELETE FROM ${t} WHERE from_id = ?`).run(uid);
 }
 
 /* ---------- Example friends ---------- */
@@ -277,7 +314,7 @@ export function sendDemoGroup(uid: number): string[] {
   db()
     .transaction(() => {
       db().prepare("DELETE FROM zone WHERE owner = ?").run(uid);
-      const { rows, gate, mine } = groupOf(uid);
+      const { rows, gate, mine } = groupOf(uid, present(), null);
       const taken = new Set([...rows.map((r) => gate.get(r.user_id)!), mine]);
       const now = Date.now();
       for (const [n, p] of pool.entries()) {
@@ -297,14 +334,16 @@ export function sendDemoFriend(uid: number, friend: number) {
   db()
     .transaction(() => {
       const rows = present();
-      if (rows.some((r) => r.user_id === friend && r.owner === uid)) return;
-      const g = groupOf(uid, rows);
-      if (g.rows.length >= MAX_GATES) throw new HttpError(`The friends' zone is full: ${MAX_GATES} planes are there.`, 409);
+      const island = placeOf(uid, rows);
+      if (rows.some((r) => r.user_id === friend && r.owner === uid && r.island === island)) return;
+      if (island) addGuest(island, friend);
+      const g = groupOf(uid, rows, island);
+      if (g.rows.length >= MAX_GATES) throw new HttpError(`${island ? "This private island" : "The friends' zone"} is full: ${MAX_GATES} planes are there.`, 409);
       const taken = new Set([...g.gate.values(), g.mine]);
       let gate = 0;
       while (taken.has(gate)) gate++;
       const now = Date.now();
-      db().prepare("INSERT OR REPLACE INTO zone (user_id, gate, since, until, arrived, session_id, owner, approach) VALUES (?, ?, ?, ?, 0, NULL, ?, ?)").run(friend, gate, now, now + 30 * 60_000, uid, now);
+      db().prepare("INSERT OR REPLACE INTO zone (user_id, gate, since, until, arrived, session_id, owner, approach, island) VALUES (?, ?, ?, ?, 0, NULL, ?, ?, ?)").run(friend, gate, now, now + 30 * 60_000, uid, now, island);
       db().prepare("DELETE FROM visits WHERE visitor_id = ?").run(friend);
     })
     .immediate();
