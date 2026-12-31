@@ -164,5 +164,11 @@
   "4.3/map-now.webp": [1200, 800],
   "4.3/voice-now.webp": [1200, 800],
   "4.3/widget-now.mp4": [960, 640],
-  "4.3/widget-now.webp": [960, 640]
+  "4.3/widget-now.webp": [960, 640],
+  "4.4/lounge-now.webp": [1200, 800],
+  "4.4/break-now.webp": [1200, 800],
+  "4.4/invite-now.webp": [1200, 800],
+  "4.4/alerts-now.webp": [1200, 800],
+  "4.4/flags-now.webp": [1200, 800],
+  "4.4/transfer-now.webp": [1200, 800]
 }

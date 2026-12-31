@@ -383,6 +383,7 @@ function clean<K extends keyof Settings>(key: K, v: unknown): unknown {
       end: isDay(p.end) ? p.end : "",
       country: text(p.country, 40),
       colors: [0, 1, 2].map((i) => (/^#[0-9a-f]{6}$/i.test(p.colors?.[i] ?? "") ? p.colors[i] : "#888888")),
+      stripes: p.stripes === "h" ? "h" : "v",
       branches: (Array.isArray(p.branches) ? p.branches : []).slice(0, 20).map((b) => text(b, 40)),
     }));
   };

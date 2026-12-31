@@ -6,7 +6,11 @@ import JourneyProvider from "@/components/JourneyProvider";
 import WidgetProvider from "@/components/TimerWidget";
 import SessionGuard from "@/components/SessionGuard";
 import EndSessionDialog from "@/components/EndSessionDialog";
+import AfterStudy from "@/components/AfterStudy";
+import BreakAlert from "@/components/BreakAlert";
 import WhatsNew from "@/components/WhatsNew";
+import FriendVisits from "@/components/FriendVisits";
+import FriendInvites from "@/components/FriendInvites";
 import FriendStarted from "@/components/FriendStarted";
 import Tour from "@/components/Tour";
 import NewPassword from "@/components/NewPassword";
@@ -45,7 +49,13 @@ export default async function AppLayout({ children }: { children: React.ReactNod
           </>
         )}
         <EndSessionDialog courses={courses} activities={activities} weekMs={weekMs} weekStartIso={wk.toISOString()} planeSteps={steps} />
-        <FriendStarted user={user.username} />
+        <AfterStudy />
+        <BreakAlert />
+        <div className="started-spot">
+          <FriendInvites user={user.username} />
+          <FriendVisits user={user.username} />
+          <FriendStarted user={user.username} />
+        </div>
         <SessionGuard username={user.username} name={user.name} />
         </WidgetProvider>
         </JourneyProvider>

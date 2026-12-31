@@ -1,6 +1,6 @@
 {
   "name": "airport-study-tracker",
-  "version": "4.3.2",
+  "version": "4.4.0",
   "private": true,
   "description": "Track study hours. Each week builds a plane at its gate on your pixel airport island.",
   "scripts": {
@@ -17,13 +17,15 @@
     "nodemailer": "^11.4.1",
     "react": "^19.2.0",
     "react-dom": "^19.2.0",
-    "recharts": "^3.3.0"
+    "recharts": "^3.3.0",
+    "web-push": "^4.0.0"
   },
   "devDependencies": {
     "@types/better-sqlite3": "^7.6.13",
     "@types/node": "^22.10.0",
     "@types/react": "^19.2.0",
     "@types/react-dom": "^19.2.0",
+    "@types/web-push": "^3.6.4",
     "typescript": "^5.9.0"
   }
 }

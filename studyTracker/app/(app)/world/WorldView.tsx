@@ -19,7 +19,7 @@ import type { ZoneState } from "@/lib/friends-zone";
 
 const ORDER = { studying: 0, break: 1, online: 2, away: 3 };
 
-export default function WorldView({ airports, requests, username, flyTo, zone, toZone }: { airports: WorldAirport[]; requests: { incoming: Person[]; outgoing: Person[] }; username: string; /** From a notification (/world?visit=name): take off to this friend at once. */ flyTo: string | null; zone: ZoneState; /** From "Start session" (/world?zone=start): fly to the friends' zone, and start the timer there. */ toZone: boolean }) {
+export default function WorldView({ airports, requests, username, flyTo, zone, toZone }: { airports: WorldAirport[]; requests: { incoming: Person[]; outgoing: Person[] }; username: string; /** From a notification (/world?visit=name): take off to this friend at once. */ flyTo: string | null; zone: ZoneState; /** From "Start session" (/world?zone=start): fly to the friends' zone, and start the timer there. From an invitation ("fly"): only fly. */ toZone: "start" | "fly" | null }) {
   const router = useRouter();
   const { reload, visitors, incoming } = useSocial();
   const [sel, setSel] = useState<string | null>(null);
@@ -130,7 +130,7 @@ export default function WorldView({ airports, requests, username, flyTo, zone, t
     if (!toZone || started.current) return;
     started.current = true;
     window.history.replaceState(null, "", `${BASE_PATH}/world`);
-    visitZone(true);
+    visitZone(toZone === "start");
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [toZone]);
 

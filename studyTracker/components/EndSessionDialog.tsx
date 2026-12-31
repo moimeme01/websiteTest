@@ -4,6 +4,7 @@ import { useRouter } from "next/navigation";
 import { useTimer } from "./TimerProvider";
 import { api, fromLocalInput, toLocalInput } from "@/lib/client";
 import { fmtDuration, fmtTime } from "@/lib/time";
+import { askWhere } from "./AfterStudy";
 import { COURSE_COLORS } from "./colors";
 
 export type Option = { id: number; name: string; color?: string };
@@ -96,8 +97,12 @@ export default function EndSessionDialog({ courses: allCourses, activities: allA
         end_at: end ? fromLocalInput(end) : undefined,
         save: true,
       });
+      // The times on the form can be changed by hand.
+      const moved = (now: string, was: string | null | undefined) => (was && now && now !== toLocalInput(was) ? Date.parse(fromLocalInput(now)) - Date.parse(was) : 0);
+      const ms = Math.max(0, durationMs + moved(end, timer.end_at) - moved(start, timer.start_at));
       await reload();
       router.refresh();
+      askWhere(ms);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Could not save");
     } finally {
@@ -234,7 +239,7 @@ export default function EndSessionDialog({ courses: allCourses, activities: allA
             type="button"
             className="btn ghost"
             style={{ color: "var(--danger)", borderColor: confirmDiscard ? "var(--danger)" : "transparent" }}
-            onClick={() => (confirmDiscard ? act("discard") : setConfirmDiscard(true))}
+            onClick={() => (confirmDiscard ? act("discard").then(() => askWhere(null)) : setConfirmDiscard(true))}
           >
             {confirmDiscard ? "Click again to discard" : "Discard session"}
           </button>

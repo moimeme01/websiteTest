@@ -1,12 +1,15 @@
 "use client";
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
 import { api } from "@/lib/client";
-import type { Person, StudyStart, Visitor } from "@/lib/social";
+import type { Person, StudyStart, Visit, Visitor } from "@/lib/social";
+import type { Rest } from "@/lib/friends-zone";
+import { hearRest } from "@/lib/rest";
+import type { ZoneInvite } from "@/lib/zone-invites";
 import type { VoiceMessage } from "@/lib/voice";
 
-type Data = { /** How many friends I have (null: not known yet). */ friends: number | null; /** My plane is at the friends' zone. */ inZone: boolean; /** Voice messages sent there. */ voices: VoiceMessage[]; requests: number; visitors: Visitor[]; /** Friends flying to my gate right now. */ incoming: Person[]; /** Friends with a running session, newest first. */ studying: StudyStart[] };
+type Data = { /** How many friends I have (null: not known yet). */ friends: number | null; /** My plane is at the friends' zone. */ inZone: boolean; /** Voice messages sent there. */ voices: VoiceMessage[]; requests: number; visitors: Visitor[]; /** Friends flying to my gate right now. */ incoming: Person[]; /** The same planes and those at my gate, for the boarding pass. */ visits: Visit[]; /** Invitations to the friends' zone. */ invites: ZoneInvite[]; /** My break in the lounge. */ rest: Rest | null; /** Friends with a running session, newest first. */ studying: StudyStart[] };
 type Social = Data & { reload: () => Promise<void> };
-const Ctx = createContext<Social>({ friends: null, inZone: false, voices: [], requests: 0, visitors: [], incoming: [], studying: [], reload: async () => {} });
+const Ctx = createContext<Social>({ friends: null, inZone: false, voices: [], requests: 0, visitors: [], incoming: [], visits: [], invites: [], rest: null, studying: [], reload: async () => {} });
 export const useSocial = () => useContext(Ctx);
 
 const EVERY_MS = 12_000;
@@ -20,13 +23,16 @@ export const desktopState = (): NotificationPermission | "none" => (typeof windo
 
 /** Friend requests and planes parked at your gate, checked while the page is visible (and in the background when the computer may show notifications). */
 export default function SocialProvider({ children }: { children: React.ReactNode }) {
-  const [data, setData] = useState<Data>({ friends: null, inZone: false, voices: [], requests: 0, visitors: [], incoming: [], studying: [] });
+  const [data, setData] = useState<Data>({ friends: null, inZone: false, voices: [], requests: 0, visitors: [], incoming: [], visits: [], invites: [], rest: null, studying: [] });
   const last = useRef(0);
   const reload = useCallback(async () => {
     if (document.visibilityState !== "visible" && (desktopState() !== "granted" || Date.now() - last.current < HIDDEN_MS)) return;
     last.current = Date.now();
     try {
       const d = await api<Data>("/api/pulse");
+      hearRest(d.rest);
+      // What is left changes all the time: the end is enough, and nothing is drawn again for it.
+      if (d.rest) d.rest.left = 0;
       setData((old) => (JSON.stringify(old) === JSON.stringify(d) ? old : d));
     } catch {
       /* offline: keep what we have */

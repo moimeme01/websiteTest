@@ -1250,12 +1250,17 @@ export function drawGate(canvas: HTMLCanvasElement, scene: GateScene, t: number,
     // Flag pole on the roof with the country's colours, and a turning radar.
     const fpx = 2.2;
     const fpy = y0 + 2.2;
-    s.cube(fpx - 0.06, fpy - 0.06, fpx + 0.06, fpy + 0.06, TERM_TOP + 0.25, TERM_TOP + 3.4, [200, 200, 196]);
-    const wave = Math.sin(t * 3) * 0.12;
-    war.colors.forEach((c, i) => {
-      const z1 = TERM_TOP + 3.3 - i * 0.32;
-      s.poly([[fpx, fpy + 0.06, z1], [fpx, fpy + 1.5, z1 + wave], [fpx, fpy + 1.5, z1 - 0.32 + wave], [fpx, fpy + 0.06, z1 - 0.32]], hexRgb(c));
-    });
+    s.cube(fpx - 0.06, fpy - 0.06, fpx + 0.06, fpy + 0.06, TERM_TOP + 0.25, TERM_TOP + 2.75, [200, 200, 196]);
+    // The wind blows to the back: the first colour is at the pole, on the left, and the flag stands against the sky.
+    const [flagW, flagH, cols] = [2.1, 1.35, 18];
+    const on = (q: number, down: number): [number, number, number] => [fpx, fpy - 0.06 - q * flagW, TERM_TOP + 2.65 - down * flagH + Math.sin(t * 3 - q * 5) * 0.13 * q];
+    for (let i = 0; i < cols; i++) {
+      const [q0, q1] = [i / cols, (i + 1) / cols];
+      const lit = 1 - 0.12 * (0.5 + 0.5 * Math.sin(t * 3 - q0 * 5 + 1));
+      const piece = (c: string, d0: number, d1: number) => s.poly([on(q0, d0), on(q1, d0), on(q1, d1), on(q0, d1)], shade(hexRgb(c), lit));
+      if (war.stripes === "h") war.colors.forEach((c, j) => piece(c, j / 3, (j + 1) / 3));
+      else piece(war.colors[Math.floor((i * 3) / cols)], 0, 1);
+    }
     const rx = 2.4;
     const ry = y1 - 3.2;
     s.cube(rx - 0.15, ry - 0.15, rx + 0.15, ry + 0.15, TERM_TOP + 0.25, TERM_TOP + 1.6, [120, 124, 110]);

@@ -8,9 +8,13 @@
  * groups that nobody links never see each other.
  */
 import { db, getAppSettings, visibleUser } from "./db";
+import { BREAK_GRACE_MS } from "@/config/lounge";
 import { HttpError, userById, type User } from "./auth";
 import { currentSession, durationMs } from "./data";
 import { statusOf, travelPlane, type GatePlane, type Person, type Status } from "./social";
+
+/** A break in the lounge. */
+export type Rest = { /** Length in minutes. */ min: number; /** Its end (epoch ms, clock of the server): the name of this break. */ until: number; /** What is left. 0 or less: it is over. */ left: number };
 
 export type ZoneMember = Person & {
   me: boolean;
@@ -28,6 +32,8 @@ export type ZoneMember = Person & {
   line: number;
   plane: GatePlane;
   status: Status;
+  /** In the lounge. */
+  rest: Rest | null;
 };
 export type ZoneState = {
   gates: number;
@@ -39,7 +45,7 @@ export type ZoneState = {
   myGate: number;
 };
 
-type Row = { user_id: number; gate: number; since: number; until: number; arrived: number; session_id: number | null; owner: number | null; /** When it asked to land, and when it was allowed to. */ approach: number | null; cleared: number | null };
+type Row = { user_id: number; gate: number; since: number; until: number; arrived: number; session_id: number | null; owner: number | null; /** When it asked to land, and when it was allowed to. */ approach: number | null; cleared: number | null; break_from: number | null; break_until: number | null };
 
 /** How long a plane stays after its page was closed without a running session. */
 const STAY_MS = 90_000;
@@ -56,9 +62,16 @@ export const MAX_GATES = 12;
 
 /** Rows of people who are there now. The others are deleted. */
 function present(): Row[] {
+  const now = Date.now();
+  // Back to work: a running session ends the break.
   db()
-    .prepare("DELETE FROM zone WHERE until < ? AND (session_id IS NULL OR NOT EXISTS (SELECT 1 FROM sessions s WHERE s.id = zone.session_id AND s.end_at IS NULL))")
-    .run(Date.now());
+    .prepare("UPDATE zone SET session_id = (SELECT s.id FROM sessions s WHERE s.user_id = zone.user_id AND s.end_at IS NULL ORDER BY s.id DESC LIMIT 1), break_from = NULL, break_until = NULL, until = MAX(until, ?) WHERE break_until IS NOT NULL AND EXISTS (SELECT 1 FROM sessions s WHERE s.user_id = zone.user_id AND s.end_at IS NULL)")
+    .run(now + STAY_MS);
+  // In the lounge the plane waits until the break is over, and a little longer, with the page open or closed.
+  db().prepare("DELETE FROM zone WHERE break_until < ?").run(now - BREAK_GRACE_MS);
+  db()
+    .prepare("DELETE FROM zone WHERE until < ? AND break_until IS NULL AND (session_id IS NULL OR NOT EXISTS (SELECT 1 FROM sessions s WHERE s.id = zone.session_id AND s.end_at IS NULL))")
+    .run(now);
   const rows = db().prepare(`SELECT z.* FROM zone z JOIN users u ON u.id = z.user_id WHERE u.disabled = 0 AND ${visibleUser()} ORDER BY z.since, z.user_id`).all() as Row[];
   landDemo(rows);
   return rows;
@@ -151,11 +164,29 @@ export function zoneState(uid: number): ZoneState {
         air: r.arrived ? null : r.cleared ? "landing" : r.approach ? "waiting" : "far",
         line: line.indexOf(u.id) + 1,
         plane: travelPlane(u.id),
-        status: r.owner ? demoStatus(u, r.since) : statusOf(u),
+        status: r.owner ? demoStatus(u, r) : statusOf(u),
+        rest: restOf(r),
       },
     ];
   });
   return { gates: Math.max(MIN_GATES, mine + 1, ...members.map((m) => m.gate + 1)), members, joined: gate.has(uid), myGate: mine };
+}
+
+/** Example friends take a break of 5 minutes in every quarter of an hour, each at another moment. */
+const DEMO_ROUND_MS = 15 * 60_000;
+const DEMO_BREAK_MIN = 5;
+function restOf(r: Row): Rest | null {
+  const now = Date.now();
+  if (!r.owner) return r.break_until ? { min: Math.max(1, Math.round((r.break_until - (r.break_from ?? r.break_until)) / 60_000)), until: r.break_until, left: r.break_until - now } : null;
+  if (!r.arrived) return null;
+  const at = (now + r.user_id * 5 * 60_000) % DEMO_ROUND_MS;
+  const left = DEMO_BREAK_MIN * 60_000 - at;
+  return left > 0 ? { min: DEMO_BREAK_MIN, until: now + left, left } : null;
+}
+/** My own break. */
+export function myRest(uid: number): Rest | null {
+  const r = present().find((x) => x.user_id === uid);
+  return r ? restOf(r) : null;
 }
 
 export const inZone = (uid: number) => present().some((r) => r.user_id === uid);
@@ -182,6 +213,8 @@ export function joinZone(me: User, arrived: boolean, stay = false) {
         .run(me.id, g.mine, row?.since ?? now, now + (landed ? STAY_MS : FLIGHT_MS), landed ? 1 : 0, landed ? running : null);
       // A plane is only in one place.
       db().prepare("DELETE FROM visits WHERE visitor_id = ?").run(me.id);
+      // I am coming: every invitation is answered.
+      db().prepare("UPDATE zone_invites SET answered = 1 WHERE to_id = ? AND answered = 0").run(me.id);
     })
     .immediate();
 }
@@ -208,6 +241,7 @@ export function askToLand(me: User): boolean {
 
 export function leaveZone(uid: number) {
   db().prepare("DELETE FROM zone WHERE user_id = ? AND owner IS NULL").run(uid);
+  db().prepare("DELETE FROM zone_invites WHERE from_id = ?").run(uid);
 }
 
 /* ---------- Example friends ---------- */
@@ -215,7 +249,9 @@ export function leaveZone(uid: number) {
 const JOBS: [string, string][] = [["Economics", "#8fb8de"], ["Mechanics", "#e7a77a"], ["Chemistry", "#9bd3a4"]];
 
 /** They study while they are at the zone, whatever their timetable says. */
-function demoStatus(u: User, since: number): Status {
+function demoStatus(u: User, r: Row): Status {
+  const since = r.since;
+  if (restOf(r)) return { ...statusOf(u), kind: "online", course: null, color: null, activity: null, ms: null, reached: null };
   const cur = currentSession(u.id);
   if (cur && !cur.end_at && !cur.paused_at) return statusOf(u);
   const [course, color] = JOBS[u.id % JOBS.length];
@@ -244,4 +280,22 @@ export function sendDemoGroup(uid: number): string[] {
     })
     .immediate();
   return pool.map((p) => p.name.split(" ")[0]);
+}
+
+/** One example friend accepts my invitation and flies here. */
+export function sendDemoFriend(uid: number, friend: number) {
+  db()
+    .transaction(() => {
+      const rows = present();
+      if (rows.some((r) => r.user_id === friend && r.owner === uid)) return;
+      const g = groupOf(uid, rows);
+      if (g.rows.length >= MAX_GATES) throw new HttpError(`The friends' zone is full: ${MAX_GATES} planes are there.`, 409);
+      const taken = new Set([...g.gate.values(), g.mine]);
+      let gate = 0;
+      while (taken.has(gate)) gate++;
+      const now = Date.now();
+      db().prepare("INSERT OR REPLACE INTO zone (user_id, gate, since, until, arrived, session_id, owner, approach) VALUES (?, ?, ?, ?, 0, NULL, ?, ?)").run(friend, gate, now, now + 30 * 60_000, uid, now);
+      db().prepare("DELETE FROM visits WHERE visitor_id = ?").run(friend);
+    })
+    .immediate();
 }

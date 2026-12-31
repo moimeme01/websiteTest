@@ -80,7 +80,7 @@ export default function FriendStarted({ user }: { user: string }) {
   // Already at their gate: no need to fly there.
   const there = !!s && path === `/world/${encodeURIComponent(s.username)}`;
   return (
-    <div className="started-spot" role="status">
+    <div role="status">
       {s && (
         <section key={s.id} className="started" aria-label="A friend has started studying" onPointerEnter={() => setHeld(true)} onPointerLeave={() => setHeld(false)} onFocus={() => setHeld(true)} onBlur={() => setHeld(false)}>
           <div className="pass-head">

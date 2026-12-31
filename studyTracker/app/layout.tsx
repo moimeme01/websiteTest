@@ -11,6 +11,7 @@ export const dynamic = "force-dynamic";
 export const metadata: Metadata = {
   title: "Airport · study tracker",
   description: "Track your study hours. Every week builds a plane on your airport island.",
+  appleWebApp: { capable: true, title: "Airport" },
 };
 
 export default async function RootLayout({ children }: { children: React.ReactNode }) {

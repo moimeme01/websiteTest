@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { fmtTime } from "@/lib/time";
 import { Wave } from "./VoiceProvider";
 
@@ -9,6 +9,10 @@ export type RadioLine = { id: number | string; name: string; /** The colour of t
 export default function TowerRadio({ label, channel, lines, talking, empty, note, ask, mic, error, placeholder, send, onClose }: { /** A question under the screen. */ ask?: ReactNode; /** The button to send a voice message. */ mic?: ReactNode; label: string; channel: string; lines: RadioLine[]; /** Somebody writes now. */ talking: { name: string; color: string } | null; empty: string; note?: ReactNode; error?: string; placeholder: string; send: (t: string) => Promise<boolean>; /** Shows a button to fold it away. */ onClose?: () => void }) {
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
+  /** Talk was pressed with nothing written: the hint calls for attention. Counts the presses. */
+  const [missed, setMissed] = useState(0);
+  const box = useRef<HTMLInputElement>(null);
+  const hint = useId();
   const list = useRef<HTMLDivElement>(null);
   const last = lines[lines.length - 1]?.id;
   useEffect(() => {
@@ -60,18 +64,27 @@ export default function TowerRadio({ label, channel, lines, talking, empty, note
       {ask}
       {note && <p className="radio-note">{note}</p>}
       {error && <div className="error">{error}</div>}
+      <p key={missed} id={hint} className={`radio-hint${missed && !text.trim() ? " missed" : ""}`} role={missed ? "status" : undefined}>
+        {text.trim() ? "Press Talk, and the others can read it." : missed ? "First write your message in the white box, then press Talk." : mic ? "Write a message and press Talk, or hold the microphone to speak." : "Write a message and press Talk. The others can read it."}
+      </p>
       <form
         className="row"
         onSubmit={async (e) => {
           e.preventDefault();
-          if (!text.trim() || busy) return;
+          if (busy) return;
+          if (!text.trim()) {
+            setMissed(missed + 1);
+            box.current?.focus();
+            return;
+          }
+          setMissed(0);
           setBusy(true);
           if (await send(text)) setText("");
           setBusy(false);
         }}
       >
-        <input className="in" value={text} maxLength={280} onChange={(e) => setText(e.target.value)} placeholder={placeholder} aria-label={placeholder} />
-        <button className="btn" disabled={busy || !text.trim()}>
+        <input ref={box} className="in" aria-describedby={hint} value={text} maxLength={280} onChange={(e) => setText(e.target.value)} placeholder={placeholder} aria-label={placeholder} />
+        <button className="btn" disabled={busy}>
           Talk
         </button>
         {mic}

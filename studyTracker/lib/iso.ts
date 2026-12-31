@@ -1020,7 +1020,7 @@ function drawIsland(canvas: HTMLCanvasElement, model: IsoModel, k: number, opts:
         objs.push({ depth: Math.min(sx + sy, nx + ny) - 6, draw: () => s.prism(bridge, 1.8, 3.2, [206, 218, 228], [150, 176, 200], [126, 152, 178]) });
         if (w.war) {
           // A blocus week keeps its military stand for good: drab ground, sandbags, flag.
-          const colors = w.war.colors;
+          const { colors, stripes } = w.war;
           const st = frame(nx, ny, ga);
           const half = Math.max(5, (getModel(w.model, Math.max(1, w.size)).wing.span) * ISLAND_PS * 0.8);
           if (!model.war) objs.push({ depth: -600, draw: () => s.flat(st.rect(0.4, L + 2, -half, half), 0.03, WAR_COLORS.tarmacD!) });
@@ -1040,7 +1040,9 @@ function drawIsland(canvas: HTMLCanvasElement, model: IsoModel, k: number, opts:
             depth: fx + fy,
             draw: () => {
               s.cube(fx - 0.12, fy - 0.12, fx + 0.12, fy + 0.12, 0, 7.5, [90, 92, 88]);
-              colors.forEach((c, i) => s.cube(fx + 0.12 + i, fy - 0.1, fx + 1.12 + i, fy + 0.1, 5.4, 7.4, hex(c)));
+              // From the pole to the back, as on the roof of the gate (the far stripe first).
+              if (stripes === "h") [...colors].reverse().forEach((c, i) => s.cube(fx - 0.1, fy - 3.12, fx + 0.1, fy - 0.12, 5.4 + i * 0.67, 5.4 + (i + 1) * 0.67, hex(c)));
+              else [2, 1, 0].forEach((i) => s.cube(fx - 0.1, fy - 1.12 - i, fx + 0.1, fy - 0.12 - i, 5.4, 7.4, hex(colors[i])));
             },
           });
         }
@@ -1145,17 +1147,17 @@ export const THUMB_W = 240;
 export const THUMB_H = 150;
 
 /** Draw one model alone, at a fixed scale so bigger planes look bigger. */
-export function renderPlaneThumb(canvas: HTMLCanvasElement, modelId: string, seed = "hangar", scale = 1, war: WarTag | null = null) {
-  hiResRender(canvas, THUMB_W, THUMB_H, scale, (base) => drawPlaneThumb(base, modelId, seed, war));
+export function renderPlaneThumb(canvas: HTMLCanvasElement, modelId: string, seed = "hangar", scale = 1, war: WarTag | null = null, /** The nose to the left, and a closer look. */ close = false) {
+  hiResRender(canvas, THUMB_W, THUMB_H, scale, (base) => drawPlaneThumb(base, modelId, seed, war, close));
 }
 
-function drawPlaneThumb(canvas: HTMLCanvasElement, modelId: string, seed: string, war: WarTag | null) {
+function drawPlaneThumb(canvas: HTMLCanvasElement, modelId: string, seed: string, war: WarTag | null, close: boolean) {
   const ctx = canvas.getContext("2d")!;
   ctx.clearRect(0, 0, THUMB_W, THUMB_H);
   const m = getModel(modelId, 1);
-  const k = 14 / (1 + m.length / 14);
+  const k = (close ? 18.5 : 14) / (1 + m.length / 14);
   const s = new Iso(ctx, THUMB_W / 2, THUMB_H / 2 + 8, k);
-  const ang = Math.PI * 0.7;
+  const ang = Math.PI * (close ? -0.2 : 0.7);
   const d: P2 = [Math.cos(ang), Math.sin(ang)];
   const mid = m.length * 0.45;
   drawPlaneOutlined(s, -d[0] * mid, -d[1] * mid, ang, m, { livery: liveryFor(seed, m, war) });

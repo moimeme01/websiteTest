@@ -25,8 +25,11 @@ const hashN = (n: number) => {
 /** Somebody's voice right now: a message that plays, or my own recording. */
 export type Speaks = { username: string; peaks: string; part: number; live?: boolean };
 
+/** My course, chosen on my own plane. */
+export type CourseEdit = { open: boolean; toggle: () => void; /** The boarding pass, while it is open. */ pass: React.ReactNode };
+
 /** What is written over a plane. */
-function Plate({ m, status, says, speaks }: { m: ZoneMember; status: Status; says?: { id: number; text: string }; speaks: Speaks | null }) {
+function Plate({ m, status, says, speaks, edit }: { m: ZoneMember; status: Status; says?: { id: number; text: string }; speaks: Speaks | null; /** My plane during a session: choose or change the course. */ edit?: CourseEdit }) {
   const arrival = useArrival(status.reached, m.arrived && (status.kind === "studying" || status.kind === "break"));
   if (m.air === "waiting")
     return (
@@ -55,6 +58,8 @@ function Plate({ m, status, says, speaks }: { m: ZoneMember; status: Status; say
           {says.text}
         </span>
       )}
+      {/* Only while the mouse or the keyboard is on my plane (see v3.css). */}
+      {edit && !status.course && <span className="zone-add">+ Course</span>}
       {active && status.course && (
         <span className="zone-course" style={{ borderLeftColor: status.color ?? "#c4c4bd" }}>
           {status.course}
@@ -62,9 +67,10 @@ function Plate({ m, status, says, speaks }: { m: ZoneMember; status: Status; say
       )}
       <span className="plate">
         <b style={{ background: cssAt(m.gate) }}>{m.me ? "You" : m.name.split(" ")[0]}</b>
-        <span className={`st ${status.kind}`}>{active ? <>{status.kind === "break" && "Break · "}<LiveTimer status={status} /></> : m.me ? "Ready" : "Not studying"}</span>
+        <span className={`st ${status.kind}`}>{m.rest ? "In the lounge" : active ? <>{status.kind === "break" && "Break · "}<LiveTimer status={status} /></> : m.me ? "Ready" : "Not studying"}</span>
         {active && <AirportSign reached={status.reached} />}
       </span>
+      {edit && <button type="button" className="zone-hit" data-pass-toggle aria-haspopup="dialog" aria-expanded={edit.open} aria-label={status.course ? `Studying ${status.course}. Change the course` : "Choose a course"} title={status.course ? "Change the course" : undefined} onClick={edit.toggle} />}
     </>
   );
 }
@@ -73,10 +79,11 @@ function Plate({ m, status, says, speaks }: { m: ZoneMember; status: Status; say
  * The friends' zone, live: planes land, leave, and stand at their gates, with
  * the name, course and timer of their owner. `landed`: you arrive just now.
  */
-export default function ZoneCanvas({ state, night, landed, myStatus, says, speaks }: { speaks: Speaks | null; /** What each person said last, by username. */ says: Map<string, { id: number; text: string }>; state: ZoneState; night: boolean; landed: boolean; myStatus: Status | null }) {
+export default function ZoneCanvas({ state, night, landed, myStatus, says, speaks, edit }: { edit?: CourseEdit; speaks: Speaks | null; /** What each person said last, by username. */ says: Map<string, { id: number; text: string }>; state: ZoneState; night: boolean; landed: boolean; myStatus: Status | null }) {
   const box = useRef<HTMLDivElement>(null);
   const ref = useRef<HTMLCanvasElement>(null);
   const plates = useRef(new Map<string, HTMLDivElement>());
+  const passBox = useRef<HTMLDivElement>(null);
   const [size, setSize] = useState({ w: 0, h: 0 });
   const t0 = useRef(0);
   const traffic = useRef<ZoneTraffic | null>(null);
@@ -100,6 +107,8 @@ export default function ZoneCanvas({ state, night, landed, myStatus, says, speak
   }, [json]);
 
   const heights = useMemo(() => new Map(state.members.map((m) => [m.username, getModel(m.plane.model, 1)])), [state.members]);
+  const breaks = useRef(new Set<number>());
+  breaks.current = new Set(state.members.filter((m) => m.arrived && m.rest).map((m) => m.gate));
   const tall = useRef(heights);
   tall.current = heights;
 
@@ -126,7 +135,9 @@ export default function ZoneCanvas({ state, night, landed, myStatus, says, speak
       const tr = traffic.current;
       if (!tr) return;
       const { guests: list, movers } = tr.tick(now);
-      guests = list;
+      // Whoever takes a break sits in the lounge, not at the fire.
+      const out = breaks.current;
+      guests = out.size ? list.map((g) => (out.has(g.gate) ? { ...g, walk: 0 } : g)) : list;
       const z = tr.plan;
       if (gates !== z.gates) {
         gates = z.gates;
@@ -236,6 +247,17 @@ export default function ZoneCanvas({ state, night, landed, myStatus, says, speak
         const sy = Y((x + y) / 2 - h) / dpr;
         el.style.transform = `translate(${Math.max(half, Math.min(size.w - half, sx)).toFixed(1)}px, ${sy.toFixed(1)}px) translate(-50%, -100%)`;
         el.style.opacity = e < 0.75 || (rolls && (sx < 0 || sx > size.w || sy < 0)) ? "0" : "1";
+        if (!el.classList.contains("mine")) continue;
+        // The plane under my plate answers to the mouse too, and the boarding pass opens next to it.
+        el.style.setProperty("--hit-w", `${Math.max(70, m.length * 1.3 * S).toFixed(0)}px`);
+        el.style.setProperty("--hit-h", `${((h + m.length * 0.4) * S).toFixed(0)}px`);
+        const pb = passBox.current;
+        if (pb) {
+          const [bw, bh] = [pb.offsetWidth, pb.offsetHeight];
+          const right = sx + half + 14;
+          const bx = right + bw < size.w - 12 ? right : sx - half - 14 - bw;
+          pb.style.transform = `translate(${Math.max(12, Math.min(size.w - bw - 12, bx)).toFixed(1)}px, ${Math.max(76, Math.min(size.h - bh - 16, sy - 60)).toFixed(1)}px)`;
+        }
       }
     };
 
@@ -263,15 +285,20 @@ export default function ZoneCanvas({ state, night, landed, myStatus, says, speak
       {state.members.map((m) => (
         <div
           key={m.username}
-          className="zone-plate"
+          className={`zone-plate${m.me && m.arrived && edit ? " mine" : ""}`}
           ref={(el) => {
             if (el) plates.current.set(m.username, el);
             else plates.current.delete(m.username);
           }}
         >
-          <Plate m={m} says={says.get(m.username)} speaks={speaks?.username === m.username ? speaks : null} status={m.me ? (myStatus ?? { ...m.status, kind: "online" }) : m.status} />
+          <Plate m={m} says={says.get(m.username)} speaks={speaks?.username === m.username ? speaks : null} status={m.me ? (myStatus ?? { ...m.status, kind: "online" }) : m.status} edit={m.me && m.arrived ? edit : undefined} />
         </div>
       ))}
+      {edit?.open && (
+        <div ref={passBox} className="zone-pass">
+          {edit.pass}
+        </div>
+      )}
     </div>
   );
 }

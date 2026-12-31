@@ -9,6 +9,9 @@
  * Periods are set in Settings → Airport. Pure code: safe on server and client.
  */
 
+/** Vertical (Belgium, France) or horizontal (Germany, Spain). */
+export type Stripes = "v" | "h";
+
 export type BlocusPeriod = {
   id: string;
   /** Shown in the app, e.g. "January blocus". */
@@ -18,8 +21,10 @@ export type BlocusPeriod = {
   end: string;
   /** Your country's name, painted on the planes. */
   country: string;
-  /** Roundel colours, outer → inner (hex). */
+  /** Flag colours from the pole (or from the top), and the roundel from its edge to its middle (hex). */
   colors: [string, string, string];
+  /** How the flag is striped. Not set: vertical. */
+  stripes?: Stripes;
   /** Army branches, one per week, in order (they repeat if the period is longer). */
   branches: string[];
 };
@@ -32,6 +37,7 @@ export type WarTag = {
   /** 1-based week inside the period. */
   week: number;
   colors: [string, string, string];
+  stripes?: Stripes;
 };
 
 /** Monday of the week (yyyy-mm-dd) → war tag, or null in peace time. */
@@ -45,7 +51,7 @@ export function warFor(weekKey: string, periods: BlocusPeriod[] | undefined | nu
     const idx = Math.max(0, Math.round((Date.parse(weekKey) - Date.parse(firstMonday)) / (7 * 86_400_000)));
     const branches = p.branches.map((b) => b.trim()).filter(Boolean);
     const branch = branches.length ? branches[idx % branches.length] : "Armed Forces";
-    return { period: p.name || "Blocus", country: p.country || "Home", branch, week: idx + 1, colors: p.colors };
+    return { period: p.name || "Blocus", country: p.country || "Home", branch, week: idx + 1, colors: p.colors, stripes: p.stripes };
   }
   return null;
 }

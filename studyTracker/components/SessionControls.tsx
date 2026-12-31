@@ -74,12 +74,22 @@ export function StartButton({ here = false }: { here?: boolean }) {
   );
 }
 
-/** Hides the panels: back to the friends' zone when my plane is there, else to the construction site. */
+/**
+ * Hides the panels and goes to my plane: at the friends' zone, or in the hangar
+ * during a session. It is only shown while my plane is at one of the two.
+ */
 function FullViewButton() {
   const { fly } = useTimer();
-  const { inZone } = useSocial();
+  const { inZone, rest, reload } = useSocial();
+  const go = async () => {
+    if (!inZone) return fly("in", "/focus");
+    // My plane can have flown home since the last check, for example after this page slept: then this button goes away.
+    const there = await api<{ joined: boolean }>("/api/zone").then((z) => z.joined, () => true);
+    if (there) fly("in", "/zone");
+    else reload();
+  };
   return (
-    <button type="button" className="icon-btn" onClick={() => fly("in", inZone ? "/zone" : "/focus")} aria-label={inZone ? "Back to the friends' zone" : "Open the construction site (focus mode)"} title={inZone ? "Friends' zone" : "Focus mode"}>
+    <button type="button" className="icon-btn" onClick={go} aria-label={rest ? "Back to the lounge" : inZone ? "Back to the friends' zone" : "Open the construction site (focus mode)"} title={rest ? "Lounge" : inZone ? "Friends' zone" : "Focus mode"}>
       <svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true" fill="none" stroke="#1d1d1b" strokeWidth="2">
         <path d="M1 6V1h5M12 1h5v5M17 12v5h-5M6 17H1v-5" />
       </svg>
@@ -89,7 +99,7 @@ function FullViewButton() {
 
 export default function SessionControls({ showFocus = true }: { showFocus?: boolean }) {
   const { timer, elapsed, busy, act } = useTimer();
-  const { inZone } = useSocial();
+  const { inZone, reload } = useSocial();
   const { reached } = useJourney();
   if (timer.state === "idle" || timer.state === "stopped") {
     // My plane can be at the friends' zone without a session: the way back stays.
@@ -113,7 +123,7 @@ export default function SessionControls({ showFocus = true }: { showFocus?: bool
       <button type="button" className="btn ghost" onClick={() => act(paused ? "resume" : "pause")} disabled={busy}>
         {paused ? "Resume" : "Pause"}
       </button>
-      <button type="button" className="btn" onClick={() => act("stop")} disabled={busy}>
+      <button type="button" className="btn" onClick={() => act("stop").then(reload)} disabled={busy}>
         Stop &amp; save
       </button>
       {showFocus && <FullViewButton />}

@@ -15,7 +15,7 @@ export default async function WorldPage({ searchParams }: Props) {
   return (
     <>
       <PageHeader title="Friends" />
-      <WorldView airports={[worldAirport(user, user.id), ...friends.map((f) => worldAirport(f, user.id))]} requests={requestsOf(user.id)} username={user.username} flyTo={typeof visit === "string" ? visit : null} zone={zoneState(user.id)} toZone={zone === "start"} />
+      <WorldView airports={[worldAirport(user, user.id), ...friends.map((f) => worldAirport(f, user.id))]} requests={requestsOf(user.id)} username={user.username} flyTo={typeof visit === "string" ? visit : null} zone={zoneState(user.id)} toZone={zone === "start" || zone === "fly" ? zone : null} />
     </>
   );
 }

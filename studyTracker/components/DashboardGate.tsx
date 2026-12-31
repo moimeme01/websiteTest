@@ -154,13 +154,23 @@ export default function DashboardGate({ user, baseMs, classes, weekKey, weekStar
   /** I wanted to visit this friend, but they took off to me first (?meet=username). */
   const [meet, setMeet] = useState<string | null>(null);
   useEffect(() => {
-    const who = new URLSearchParams(window.location.search).get("meet");
-    if (!who) return;
-    setMeet(who);
-    setGuest(who);
-    setAway(false);
-    window.history.replaceState(null, "", window.location.pathname);
-    lookOut();
+    /** From the boarding pass of a visit (?guest=username, or an event when the dashboard is already open). */
+    const show = (who: string) => {
+      setGuest(who);
+      setAway(false);
+      document.getElementById("gate-hero")?.scrollIntoView({ block: "center", behavior: "smooth" });
+      lookOut();
+    };
+    const onGuest = (e: Event) => show((e as CustomEvent<string>).detail);
+    window.addEventListener("airport:guest", onGuest);
+    const q = new URLSearchParams(window.location.search);
+    const who = q.get("meet") ?? q.get("guest");
+    if (who) {
+      if (q.has("meet")) setMeet(who);
+      show(who);
+      window.history.replaceState(null, "", window.location.pathname);
+    }
+    return () => window.removeEventListener("airport:guest", onGuest);
   }, [lookOut]);
   const visitor = visitors.find((v) => v.username === guest) ?? visitors[0] ?? null;
   const duo = !!visitor && !play && !away && !!gateCode;

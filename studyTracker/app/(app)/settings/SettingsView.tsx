@@ -7,6 +7,7 @@ import type { SchoolYear, Settings } from "@/lib/data";
 import { api } from "@/lib/client";
 import Session from "./Session";
 import Account, { type AccountInfo } from "./Account";
+import FlagPreview, { FlagIcon } from "@/components/FlagPreview";
 import PlaneThumb from "@/components/PlaneThumb";
 import { HOLIDAY_MODELS, PLANE_MODELS, WAR_MODELS, type PlaneModel } from "@/config/plane-models";
 import { holidayFor, seasonOf, type HolidayPeriod } from "@/lib/holiday";
@@ -332,7 +333,7 @@ function Hangar({ classes, blocus }: { classes: { id: string; name: string; minH
   const warTotal = classes.reduce((n, c) => n + (WAR_MODELS[c.id]?.length ?? 0), 0);
   // Cycle the branches so every paint scheme shows.
   const branchList = blocus[0]?.branches.length ? blocus[0].branches : DEFAULT_BRANCHES;
-  const war = blocus[0] ? { period: blocus[0].name, country: blocus[0].country, branch: blocus[0].branches[0] ?? "Air Force", week: 1, colors: blocus[0].colors } : null;
+  const war = blocus[0] ? { period: blocus[0].name, country: blocus[0].country, branch: blocus[0].branches[0] ?? "Air Force", week: 1, colors: blocus[0].colors, stripes: blocus[0].stripes } : null;
   return (
     <section className="card">
       <div className="between wrap">
@@ -520,7 +521,7 @@ function Blocus({ settings }: { settings: Settings }) {
     const today = new Date();
     const iso = (d: Date) => d.toISOString().slice(0, 10);
     const end = new Date(today.getTime() + 27 * 86_400_000);
-    setList([...list, { id: `b${Date.now()}`, name: `Blocus ${list.length + 1}`, start: iso(today), end: iso(end), country: list[0]?.country ?? "Belgium", colors: list[0]?.colors ?? ["#1d1d1b", "#f4c430", "#c8372d"], branches: [...DEFAULT_BRANCHES] }]);
+    setList([...list, { id: `b${Date.now()}`, name: `Blocus ${list.length + 1}`, start: iso(today), end: iso(end), country: list[0]?.country ?? "Belgium", colors: list[0]?.colors ?? ["#1d1d1b", "#f4c430", "#c8372d"], stripes: list[0]?.stripes ?? "v", branches: [...DEFAULT_BRANCHES] }]);
   };
   const fmt = (k: string) => new Date(`${k}T12:00:00Z`).toLocaleDateString("en-GB", { day: "numeric", month: "short" });
   return (
@@ -555,19 +556,33 @@ function Blocus({ settings }: { settings: Settings }) {
                   Country
                   <input className="in" value={p.country} onChange={(e) => upd(i, { country: e.target.value })} />
                 </label>
-                <div className="field">
-                  Roundel colours
-                  <span className="row" style={{ gap: 6 }}>
-                    {p.colors.map((c, ci) => (
-                      <input key={ci} type="color" className="color-pick" aria-label={`Roundel colour ${ci + 1}`} value={c} onChange={(e) => upd(i, { colors: p.colors.map((x, xi) => (xi === ci ? e.target.value : x)) as BlocusPeriod["colors"] })} />
-                    ))}
-                    <svg width="34" height="34" viewBox="0 0 34 34" aria-hidden="true">
-                      <circle cx="17" cy="17" r="16" fill={p.colors[0]} />
-                      <circle cx="17" cy="17" r="10.5" fill={p.colors[1]} />
-                      <circle cx="17" cy="17" r="5" fill={p.colors[2]} />
-                    </svg>
-                  </span>
+              </div>
+              <div className="flag-edit">
+                <div className="col" style={{ gap: 12 }}>
+                  <div className="field">
+                    {p.stripes === "h" ? "Flag colours, from the top" : "Flag colours, from the pole"}
+                    <span className="row" style={{ gap: 10 }}>
+                      {p.colors.map((c, ci) => (
+                        <label key={ci} className="flag-colour">
+                          <input type="color" className="color-pick" aria-label={`Flag colour ${ci + 1}`} value={c} onChange={(e) => upd(i, { colors: p.colors.map((x, xi) => (xi === ci ? e.target.value : x)) as BlocusPeriod["colors"] })} />
+                          {ci + 1}
+                        </label>
+                      ))}
+                    </span>
+                  </div>
+                  <div className="field" role="group" aria-label="Stripes of the flag">
+                    Stripes
+                    <span className="row" style={{ gap: 8 }}>
+                      {(["v", "h"] as const).map((v) => (
+                        <button key={v} type="button" className={`btn sm${(p.stripes ?? "v") === v ? "" : " ghost"}`} aria-pressed={(p.stripes ?? "v") === v} onClick={() => upd(i, { stripes: v })}>
+                          <FlagIcon colors={p.colors} stripes={v} />
+                          {v === "v" ? "Vertical" : "Horizontal"}
+                        </button>
+                      ))}
+                    </span>
+                  </div>
                 </div>
+                <FlagPreview period={p} branch={branches[0] ?? "Air Force"} />
               </div>
               <label className="field" style={{ marginTop: 8 }}>
                 Army branches, one per line (week 1, week 2, …)

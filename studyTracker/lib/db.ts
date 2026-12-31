@@ -136,6 +136,22 @@ function migrate(db: Database.Database) {
         session_id INTEGER,          -- studying here: the plane stays while this session runs, even with the page closed
         owner INTEGER REFERENCES users(id) ON DELETE CASCADE -- example friends: who asked for them
       );
+      CREATE TABLE IF NOT EXISTS push_subs (        -- browsers that allowed alerts, see lib/push.ts
+        endpoint TEXT PRIMARY KEY,
+        user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        login TEXT NOT NULL,         -- logins.token_hash: no alerts after a log out
+        p256dh TEXT NOT NULL,
+        auth TEXT NOT NULL,
+        origin TEXT NOT NULL,
+        at INTEGER NOT NULL
+      );
+      CREATE TABLE IF NOT EXISTS zone_invites (     -- see lib/zone-invites.ts
+        from_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        to_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        at INTEGER NOT NULL,
+        answered INTEGER NOT NULL DEFAULT 0,
+        PRIMARY KEY (from_id, to_id)
+      ) WITHOUT ROWID;
       CREATE TABLE IF NOT EXISTS zone_messages (    -- the tower radio of the friends' zone, see lib/zone-chat.ts
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         from_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -183,6 +199,12 @@ function migrate(db: Database.Database) {
 
     // The queue in the sky of the friends' zone: when a plane asked to land, and when it was allowed to.
     if (!hasColumn(db, "zone", "approach")) db.exec("ALTER TABLE zone ADD COLUMN approach INTEGER; ALTER TABLE zone ADD COLUMN cleared INTEGER");
+
+    // The timer page in Safari, see lib/widget-key.ts.
+    if (!hasColumn(db, "logins", "widget_key")) db.exec("ALTER TABLE logins ADD COLUMN widget_key TEXT");
+
+    // A break in the lounge, see lib/lounge.ts.
+    if (!hasColumn(db, "zone", "break_until")) db.exec("ALTER TABLE zone ADD COLUMN break_from INTEGER; ALTER TABLE zone ADD COLUMN break_until INTEGER; ALTER TABLE zone ADD COLUMN break_told INTEGER NOT NULL DEFAULT 0");
 
     // Every account has its own island: a shape (config/islands.ts) and a seed for its coast.
     if (!hasColumn(db, "users", "island_shape")) db.exec("ALTER TABLE users ADD COLUMN island_shape INTEGER; ALTER TABLE users ADD COLUMN island_seed INTEGER");

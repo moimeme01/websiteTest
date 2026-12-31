@@ -6,6 +6,7 @@ import { INTERVALS, airport, stopsOf } from "@/lib/journey";
 import { VOICE_MAX_S } from "@/config/voice";
 import { widgetKind, type WidgetKind } from "@/components/TimerWidget";
 import AirportPicker, { countryName } from "./AirportPicker";
+import Alerts from "./Alerts";
 import { useSave } from "./SettingsView";
 
 const hm = (min: number) => (min < 60 ? `${min} min` : `${Math.floor(min / 60)}h${String(min % 60).padStart(2, "0")}`);
@@ -55,10 +56,13 @@ export default function Session({ settings }: { settings: Settings }) {
         <span className="lbl">
           {kind === "window" && "It opens when you start a session. The button with the line hides it, and Show widget, next to the timer, brings it back. Keep this page open."}
           {kind === "video" && "This browser can only do it as a floating video: during a session, press Show widget next to the timer. Swipe it to the edge of the screen to hide it, where your device allows it. Keep this page open."}
-          {kind === "none" && "This browser can't show it. On a computer, use Chrome, Edge or Firefox. On an iPhone or iPad, open the site in Safari, not from the Home Screen. On Android, use Chrome."}
+          {kind === "safari" && "Apple only allows a floating timer in Safari. So during a session, Show widget opens Safari: tap the button there once, then come back here or open any other app. The timer stays on top while that Safari page is open. This needs iPadOS or iOS 17 or newer."}
+          {kind === "none" && "This browser can't show it. On a computer, use Chrome, Edge or Firefox. On an iPhone or iPad, use Safari. On Android, use Chrome."}
         </span>
         {wid.status}
       </section>
+
+      <Alerts />
 
       <section className="card col" style={{ gap: 14 }}>
         <h2 style={{ margin: 0 }}>Airport journey</h2>

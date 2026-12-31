@@ -1,8 +1,10 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
+import { useRouter } from "next/navigation";
 import HangarCanvas from "@/components/HangarCanvas";
 import { useTimer } from "@/components/TimerProvider";
 import { useLiveBuild } from "@/components/useLiveBuild";
+import { useSocial } from "@/components/SocialProvider";
 import { StartButton } from "@/components/SessionControls";
 import BoardingPass from "@/components/BoardingPass";
 import { PANEL_BOX } from "@/lib/hangar";
@@ -37,6 +39,8 @@ function skyFor(h: number) {
 
 export default function FocusView({ baseMs, classes, weekKey, weekStartIso, status, gate, war = null }: Props) {
   const { timer, elapsed, busy, act, fly } = useTimer();
+  const { friends, inZone } = useSocial();
+  const router = useRouter();
   const { totalMs, progress: p } = useLiveBuild(baseMs, classes, weekKey, weekStartIso, !!war);
   const active = timer.state === "running" || timer.state === "paused";
   const paused = timer.state === "paused";
@@ -97,6 +101,11 @@ export default function FocusView({ baseMs, classes, weekKey, weekStartIso, stat
               <button type="button" className="btn ghost" onClick={() => act(paused ? "resume" : "pause")} disabled={busy}>
                 {paused ? "Resume" : "Pause"}
               </button>
+              {!!friends && (
+                <button type="button" className="btn ghost" title="Your plane flies to the friends' zone. The timer keeps running." onClick={() => router.push(inZone ? "/zone" : "/world?zone=fly")} disabled={busy}>
+                  Fly to friends
+                </button>
+              )}
               <button type="button" className="btn go" onClick={() => act("stop")} disabled={busy}>
                 Stop &amp; save
               </button>

@@ -29,6 +29,7 @@ The first launch asks you to create an account. **The first account is the admin
 - Back up from **Settings → Data** (CSV export or full JSON backup, which you can restore).
 
 - Voice messages of the last 24 hours: `data/voice/` (they are not in the backups).
+- The keys of the alerts: `data/push-keys.json`, made at the first use. Keep it: with other keys, everybody has to allow alerts again.
 
 ### Updating the code without losing your data
 
@@ -128,6 +129,15 @@ browser records (20 seconds at most), makes it sound like a radio (`lib/radio-vo
 hours it can't be played any more, and the server erases it within a minute (or at its next start). Somebody who does not
 want to hear them gets a silent question instead. The lengths, volumes and the start sound are in `config/voice.ts` and
 `public/sounds/`. Browsers only give the microphone to a page on HTTPS or on `localhost`.
+
+**The lounge** (`lib/lounge.ts`, `lib/lounge-scene.ts`, times in `config/lounge.ts`): after **Stop & save** at the zone, the app asks
+where to go, the lounge or home. In the lounge you choose the length of your break, and the departure board shows everybody's
+countdown. Your plane waits at its gate, with the page open or closed. At the end there is a sound and a question on every page.
+Whoever does not answer within 5 minutes flies home.
+
+**Fly to friends** in the hangar and **Fly to hangar** at the zone change place during a session. The timer keeps running.
+
+**Invitations** (`lib/zone-invites.ts`): **+ Invite friends** at the zone sends a boarding pass to a friend, on every page they open.
 
 Who is there and at which gate is decided
 in `lib/friends-zone.ts`. On the Admin page you can send three example friends to the zone to try it alone.
@@ -324,6 +334,16 @@ shows nothing.
 - The plane you already earned this week waits outside at the terminal stand. Passengers walk behind the glass, ground vehicles drive around and a plane takes off now and then.
 - The sky follows your local time (dawn, day, dusk, night). Everything pauses with the Pause button.
 
+## Alerts
+
+A user allows alerts for each device in **Settings → Session**, or when choosing a break. The server then sends one when the break in
+the lounge ends, also when the app is closed (`lib/push.ts`, `public/sw.js`). It goes through the push service of the browser's
+maker (Apple, Google, Mozilla or Microsoft), encrypted for that browser, so the server must be able to reach the internet.
+
+- Alerts need HTTPS (or `localhost`, but Apple refuses `localhost`).
+- On an iPhone or iPad they only work from the Home Screen, with iOS or iPadOS 16.4 or newer. Settings shows the steps.
+- They stop when the user logs out on that device.
+
 ## Airport journey
 
 Off until it is switched on in **Settings → Session**. The user chooses a departure airport on the map and how often to reach
@@ -340,8 +360,9 @@ Off until it is switched on in **Settings → Session** (`components/TimerWidget
 can stay on top of other apps in two ways, and the app takes the one the browser has:
 
 - Chrome, Edge and Firefox on a computer: a small window. It opens with the session. The browser adds its own title bar.
-- Safari, and Chrome on Android: a floating video, opened with **Show widget**. On an iPhone or iPad this needs Safari itself, not
-  the app opened from the Home Screen.
+- Safari, and Chrome on Android: a floating video, opened with **Show widget**. Apple refuses it in
+  an app opened from the Home Screen. There, **Show widget** opens `/widget` in Safari (iOS or iPadOS 17 or newer), where one tap starts it. The
+  link has a key that only shows the time on the timer (`lib/widget-key.ts`) and ends with the login.
 
 In the small window, the land, the runways and the plane are layers that the browser moves by itself (`lib/widget-layers.ts`), so
 it stays smooth when the page is busy. The floating video is drawn 30 times a second.
@@ -400,6 +421,9 @@ lib/flight-film.ts   the look of the flight: the tilted plane, its shadow and th
 lib/friends-zone.ts  who shares the friends' zone, at which gate, and who lands first
 lib/zone-chat.ts     the tower radio of the zone (people-colors.ts: one colour per person)
 lib/voice.ts         voice messages: who may hear them, and erasing them (radio-voice.ts: the radio sound, in the browser; public/voice-recorder.js: reads the microphone)
+lib/lounge.ts        breaks in the lounge (lounge-scene.ts: its picture)
+lib/push.ts          alerts with the app closed (alerts.ts: the browser side)
+lib/widget-key.ts    the timer page in Safari for the app of the Home Screen
 lib/journey.ts       the airports reached while studying
 lib/runway-widget.ts the picture of the timer widget (widget-layers.ts: how it moves in the small window)
 lib/zone-center.ts   the pavilions and the campfire, which grow with the people

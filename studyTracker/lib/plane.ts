@@ -32,6 +32,9 @@ type P3 = [number, number, number];
 /* ---------- Geometry ---------- */
 
 /** Height of the fuselage bottom above the ground (top of the landing gear). */
+/** How much the flag and the roundels of an army plane take the colour under them: old paint, not a sticker. */
+const FLAG_FADE = 0.25;
+
 export const planeZ = (m: PlaneModel) => (m.holiday === "summer" ? 1.6 : m.engines.kind === "nose-prop" ? 0.55 : m.wing.mount === "high" ? 0.75 : 1.05);
 
 export const isLight = (m: PlaneModel) => m.engines.kind === "nose-prop";
@@ -706,12 +709,22 @@ export function drawPlane(s: Iso, nx: number, ny: number, ang: number, m: PlaneM
       quad([P3(rootTE - F.chord * rt, bN * 1.01, zr + 0.1), P3(rootTE - F.chord * rt + 0.05, bN * 1.01, zr + 0.1), P3(tipTE - F.tipChord * rt + 0.05, bN * 1.01, zt - 0.05), P3(tipTE - F.tipChord * rt, bN * 1.01, zt - 0.05)], shade(P.fin, 0.8));
     }
     if (painted && k >= 3 && logo) {
-      const [x, y] = s.p(...f.at((rootLE + rootTE + tipLE + tipTE) / 4 - F.chord * 0.08, fb + bN * 1.05), zr + F.h * 0.45);
       if (lv.mil) {
-        // Fin flash: the country's colours in three bands.
-        const r = Math.max(1, Math.round(F.h * k * 0.13));
-        lv.mil.roundel.forEach((c, ci) => s.ctx.fillRect && ((s.ctx.fillStyle = c), s.ctx.fillRect(Math.round(x - r * 1.5 + ci * r), Math.round(y - r), r, r * 2)));
-      } else drawLogo(s.ctx, lv.airline.logo, x, y, Math.max(1, F.h * k * 0.17), hex(lv.colors.logo));
+        // Fin flash: the flag, painted on the fin itself. `u` 0–1 from its front edge to the rudder, `v` 0–1 up.
+        const on = (u: number, v: number): P3 => {
+          const le = rootLE + F.sweep * v;
+          return P3(le + (rootTE + (tipTE - rootTE) * v - le) * u, bN * 1.03, zr + F.h * v);
+        };
+        const [u0, u1, v0, v1] = [0.2, 0.68, 0.34, 0.74];
+        lv.mil.roundel.forEach((c, i) => {
+          const [p, q] = [i / 3, (i + 1) / 3];
+          const [a0, a1, b0, b1] = lv.mil!.flat ? [u0, u1, v1 - (v1 - v0) * q, v1 - (v1 - v0) * p] : [u0 + (u1 - u0) * p, u0 + (u1 - u0) * q, v0, v1];
+          quad([on(a0, b0), on(a1, b0), on(a1, b1), on(a0, b1)], mix(hex(c), P.fin, FLAG_FADE));
+        });
+      } else {
+        const [x, y] = s.p(...f.at((rootLE + rootTE + tipLE + tipTE) / 4 - F.chord * 0.08, fb + bN * 1.05), zr + F.h * 0.45);
+        drawLogo(s.ctx, lv.airline.logo, x, y, Math.max(1, F.h * k * 0.17), hex(lv.colors.logo));
+      }
     }
     if (k >= 2 && !m.military) {
       const [bx, by] = f.at(tipLE + F.tipChord * 0.5, fb);
@@ -938,27 +951,25 @@ export function drawPlane(s: Iso, nx: number, ny: number, ang: number, m: PlaneM
         band(a0, Math.min(a1, L - 0.3), zz(zl), zz(Math.min(0.98, zl + 0.22 + h1 * 0.15)), camo);
       }
     }
-    // Roundel on the rear body and on the top of each wing.
-    const roundel = (x: number, y: number, r: number) => {
+    // Roundel on the rear body and on the top of each wing, painted on the surface: it turns with the plane.
+    const roundel = (at: (da: number, db: number) => P3, r: number) =>
       lv.mil!.roundel.forEach((c, ci) => {
-        const rr = Math.max(1, Math.round(r * [1, 0.66, 0.33][ci]));
-        s.ctx.fillStyle = c;
-        s.ctx.beginPath();
-        s.ctx.ellipse(Math.round(x), Math.round(y), rr, Math.max(1, Math.round(rr * 0.8)), 0, 0, Math.PI * 2);
-        s.ctx.fill();
+        const rr = r * [1, 0.67, 0.34][ci];
+        const ring = Array.from({ length: 28 }, (_, i) => at(Math.cos((i / 14) * Math.PI) * rr, Math.sin((i / 14) * Math.PI) * rr));
+        s.poly(ring, mix(hex(c), P.body, FLAG_FADE));
       });
-    };
     if (k >= 3) {
       const ra = m.fighter ? L * 0.62 : L * 0.66;
       const zr = zz(0.55);
-      if (hw(ra, zr) > 0.05) {
-        const [x, y] = s.p(...surf(ra, zr, 0.03), zr);
-        roundel(x, y, Math.max(1.5, fh * k * 0.2));
-      }
+      if (hw(ra, zr) > 0.05) roundel((da, dz) => [...surf(ra + da, zr + dz, 0.03), zr + dz] as P3, fh * 0.24);
       lastRoundels = (sg: number) => {
-        const bb = W.span * 0.72;
-        const [x, y] = s.p(...f.at(G.LE(bb) + (G.TE(bb) - G.LE(bb)) * 0.45, sg * bb), G.wingZ(bb) + G.thRoot * 0.6);
-        roundel(x, y, Math.max(1.5, Math.min(W.chord * 0.3, 1.2) * k));
+        const bb = W.span * 0.7;
+        const mid = (G.LE(bb) + G.TE(bb)) / 2;
+        const r = Math.min((G.TE(bb) - G.LE(bb)) * 0.36, W.span * 0.16);
+        roundel((da, db) => {
+          const y = bb + db;
+          return [...f.at(mid + da, sg * y), G.wingZ(y) + G.thRoot * (1 - 0.55 * (y / W.span)) + 0.02] as P3;
+        }, r);
       };
     }
   };

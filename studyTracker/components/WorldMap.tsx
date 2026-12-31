@@ -296,28 +296,36 @@ export default function WorldMap({ airports, plane, flight, onArrived, onPick, s
           if (h > 0.7) c.fillRect(Math.round(ux + px * 2), Math.round(vy + px * 2), px * 3, px);
         }
 
-      // Dashed air routes from your island to your friends.
       const me = placed.find((p) => p.a.me);
       const F = film.current;
-      if (me && !F) {
-        c.strokeStyle = "rgba(255,255,255,.4)";
-        c.lineWidth = Math.max(1, 1.4 * S);
+      /** Dashed routes to your friends: from the end of your runway, where planes take off, to the start of theirs, where they land. */
+      const drawRoutes = () => {
+        if (!me || F) return;
+        /** A point of a runway on the map. Planes roll towards -x: they land at `x1` and take off at `x0`. */
+        const point = (x: number, y: number, u: number, v: number, k: number): P2 => [u + (x - y) * k, v + ((x + y) / 2) * k];
+        const from = ({ geo, x, y }: Placed, end: "x0" | "x1") => point(geo.runway[end], geo.runway.y, x + geo.ox, y + geo.oy, geo.k);
+        const a = from(me, "x0");
+        const ends = placed.filter((p) => p !== me).map((p) => ({ who: p.a.username, b: from(p, "x1") }));
+        if (zoneAt) ends.push({ who: ZONE, b: point(zoneAt.plan.runway.x1, zoneAt.plan.runway.y, zoneAt.u, zoneAt.v, ZU) });
+        c.strokeStyle = "rgba(255,255,255,.85)";
+        c.lineCap = "round";
         c.setLineDash([7 * S, 9 * S]);
         c.lineDashOffset = -t * 6 * S;
-        const ends = placed.filter((p) => p !== me).map((p) => ({ who: p.a.username, bx: p.x + p.geo.width / 2, by: p.y + p.geo.height / 2 }));
-        if (zoneAt) ends.push({ who: ZONE, bx: zoneAt.u, by: zoneAt.v });
-        for (const { who, bx, by } of ends) {
-          const ax = me.x + me.geo.width / 2;
-          const ay = me.y + me.geo.height / 2;
-          c.globalAlpha = who === selected ? 1 : 0.7;
+        for (const { who, b } of ends) {
+          // It leaves along my runway and arrives along theirs.
+          const reach = Math.min(170, 40 + Math.hypot(b[0] - a[0], b[1] - a[1]) * 0.3);
+          const [hx, hy] = [0.894 * reach, 0.447 * reach];
+          c.globalAlpha = who === selected ? 1 : 0.62;
+          c.lineWidth = Math.max(1.2, (who === selected ? 2.4 : 1.5) * S);
           c.beginPath();
-          c.moveTo(X(ax), Y(ay));
-          c.quadraticCurveTo(X((ax + bx) / 2), Y((ay + by) / 2 - Math.abs(bx - ax) * 0.12 - 30), X(bx), Y(by));
+          c.moveTo(X(a[0]), Y(a[1]));
+          c.bezierCurveTo(X(a[0] - hx), Y(a[1] - hy), X(b[0] + hx), Y(b[1] + hy), X(b[0]), Y(b[1]));
           c.stroke();
         }
         c.globalAlpha = 1;
+        c.lineCap = "butt";
         c.setLineDash([]);
-      }
+      };
 
       const put = (img: HTMLCanvasElement, u: number, v: number, w: number, h: number, scale: number) => {
         const dx = X(u);
@@ -516,6 +524,7 @@ export default function WorldMap({ airports, plane, flight, onArrived, onPick, s
         }
       });
       if (zoneI === order.length) zoneTurn();
+      drawRoutes();
       highs.sort((a, b) => a.lift - b.lift);
       if (F && pose && !shadowDone) {
         drawShadow();

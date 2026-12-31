@@ -133,7 +133,7 @@ export function addDemoFriends(uid: number) {
           openedOn: dayKey(open),
           weeklyGoalH: Math.max(5, f.hours),
           dailyGoalMin: Math.round((f.hours / 6) * 60),
-          blocus: b ? [{ id: `${f.username}-1`, name: b.name, start: dayKey(addDays(today, b.from)), end: dayKey(addDays(today, b.to)), country: b.country, colors: b.colors, branches: b.branches }] : [],
+          blocus: b ? [{ id: `${f.username}-1`, name: b.name, start: dayKey(addDays(today, b.from)), end: dayKey(addDays(today, b.to)), country: b.country, colors: b.colors, stripes: b.stripes, branches: b.branches }] : [],
         });
       }
       const known = d.prepare("SELECT 1 FROM friendships WHERE (from_id = ? AND to_id = ?) OR (from_id = ? AND to_id = ?)").get(uid, row.id, row.id, uid);

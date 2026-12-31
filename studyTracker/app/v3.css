@@ -91,9 +91,11 @@
 .radio-screen > i { flex: none; width: 8px; height: 14px; background: #7be08e; animation: dots 1.2s steps(2) infinite; }
 .radio-talking { color: #b9bdc6; }
 .radio-note { margin: 0; color: #b9bdc6; font-size: 12px; font-weight: 500; line-height: 1.4; }
+.radio-hint { margin: 0; color: #f4f1e8; font-size: 13px; font-weight: 500; line-height: 1.4; }
+.radio-hint.missed { color: #ffc64a; font-weight: 700; animation: hint-nudge .32s; }
+@keyframes hint-nudge { 25% { transform: translateX(-5px); } 75% { transform: translateX(5px); } }
 .radio .in { min-width: 0; border-color: #0f1116; font-size: 14px; color: var(--ink); }
 .radio .btn { background: #c8372d; border-color: #0f1116; color: #fff; }
-.radio-new { display: inline-block; min-width: 20px; margin-left: 8px; padding: 1px 6px; border-radius: 10px; background: #c8372d; color: #fff; font: 700 12px var(--mono); text-align: center; }
 
 .guests { width: 100%; max-width: 720px; display: flex; flex-direction: column; gap: 10px; }
 .guests .radio-screen { height: 170px; }
@@ -441,7 +443,18 @@
 .zone-who .btn { flex: none; }
 .zone-plate .bubble { max-width: 230px; color: var(--ink); border-width: 3px; white-space: normal; }
 .zone-radio { position: absolute; right: 24px; bottom: 96px; width: 360px; }
-.zone-radio:has(> .btn) { width: auto; }
+.zone-radio:has(> .walkie) { width: auto; }
+/* The closed radio: a walkie-talkie */
+.walkie { display: block; width: 120px; padding: 0; background: none; border: 0; border-radius: 14px; cursor: pointer; filter: drop-shadow(4px 5px 0 rgba(0, 0, 0, .28)); transition: transform .15s; }
+.walkie svg { display: block; width: 100%; height: auto; }
+.walkie:hover { transform: translateY(-4px); }
+.walkie:focus-visible { outline: 3px solid #fff; outline-offset: 2px; }
+.walkie-screen { fill: #7be08e; }
+.walkie.news .walkie-screen { fill: #ffc64a; }
+.walkie-text { font: 700 12px var(--mono); }
+.walkie-waves { animation: walkie-waves 1.4s steps(2) infinite; }
+@keyframes walkie-waves { 50% { opacity: .15; } }
+@media (prefers-reduced-motion: reduce) { .walkie { transition: none; } .walkie-waves, .radio-hint.missed { animation: none; } }
 .zone-radio .radio { margin: 0; }
 .zone-radio .radio-screen { height: 190px; }
 .zone-picture { display: block; width: 100%; height: 190px; background: #5cb2c4; }
@@ -470,6 +483,7 @@
   .zone-who { padding: 10px 12px 14px; }
   .zone-radio { right: 12px; bottom: 88px; width: min(360px, calc(100vw - 24px)); }
   .zone-radio .radio-screen { height: 130px; }
+  .walkie { width: 84px; }
 }
 @media (max-width: 560px) { .where-cards { grid-template-columns: 1fr; } .where-cards canvas, .where-cards .zone-picture { height: 130px; } .dialog.where { padding: 18px; } }
 /* A flight has the screen for itself; the announcement stays in the bell. */
@@ -550,3 +564,59 @@ body:has(.zone) .voice-float { bottom: 100px; }
 
 /* Six tabs in Settings: on a phone they go on two lines. */
 @media (max-width: 600px) { .tabs { grid-auto-flow: row; grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+
+/* 4.4: the flag of a blocus, with its preview (Settings) */
+.flag-edit { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 18px; margin-top: 12px; }
+.flag-colour { display: flex; flex-direction: column; align-items: center; gap: 3px; font-size: 12px; }
+.flag-edit .btn { gap: 8px; }
+.flag-icon { flex: none; outline: 1px solid rgba(255, 255, 255, .55); }
+.btn.ghost .flag-icon { outline-color: rgba(0, 0, 0, .25); }
+.flag-preview { position: relative; display: flex; align-items: center; justify-content: space-around; gap: 12px; padding: 14px 12px; background: #cfe3ec; border: 2px solid var(--ink); border-radius: 8px; }
+.flag-preview > span { position: absolute; left: 12px; top: 8px; font-size: 12px; font-weight: 700; }
+.flag-preview svg { flex: none; }
+.flag-preview .thumb { width: min(270px, 50%); max-width: none; height: auto; min-width: 0; }
+@media (max-width: 760px) { .flag-edit { grid-template-columns: minmax(0, 1fr); } .flag-preview { padding-top: 28px; } .flag-preview svg { width: 45%; height: auto; } }
+
+/* 4.4: the course, chosen on my own plane at the friends' zone. "+ Course" only shows on hover. */
+.zone-hit { position: absolute; left: 50%; top: 0; width: max(100%, var(--hit-w, 0px)); height: calc(100% + var(--hit-h, 0px)); transform: translateX(-50%); padding: 0; border: 0; background: none; cursor: pointer; pointer-events: auto; }
+.zone-hit:focus-visible { outline: 3px solid #ffc64a; border-radius: 6px; }
+.zone-add { display: none; background: #fff; color: var(--ink); font: 700 12px var(--mono); padding: 3px 10px; border: 2px dashed var(--ink); }
+.zone-plate:has(.zone-hit:hover, .zone-hit:focus-visible, .zone-hit[aria-expanded="true"]) .zone-add { display: block; }
+.zone-plate:has(.zone-hit:hover) .zone-course { text-decoration: underline; text-underline-offset: 2px; }
+.zone-pass { position: absolute; left: 0; top: 0; z-index: 25; }
+.zone-pass .pass { position: static; }
+/* 4.4: a visit and a start of a session can come together: one above the other. */
+.started-spot { display: flex; flex-direction: column; gap: 14px; }
+
+/* 4.4: invite friends to the friends' zone */
+.zone-who li.zone-invite { flex: 0 0 170px; padding: 0; background: #ffc64a; }
+.zone-invite button { width: 100%; align-self: stretch; padding: 0 12px; border: 0; background: none; color: var(--ink); font-weight: 700; cursor: pointer; }
+.zone-who li.zone-invite:hover { background: #ffd57a; }
+.dialog.invite-friends { max-width: 440px; }
+.invite-friends h2, .invite-friends p { margin: 0; }
+.invite-friends p { line-height: 1.5; }
+.invite-friends ul { display: flex; flex-direction: column; gap: 10px; margin: 0; padding: 0; list-style: none; max-height: min(420px, 52vh); overflow-y: auto; }
+.invite-friends li { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 12px; border: 2px solid var(--ink); border-radius: 6px; }
+.invite-friends li > span { display: flex; flex-direction: column; min-width: 0; }
+.invite-friends li .btn { flex: none; }
+@media (max-width: 760px) { .zone-who li.zone-invite { order: -1; margin-left: 0; } }
+
+/* 4.4: the lounge and its alerts */
+.zone-clock small { display: block; font: 600 13px var(--sans, inherit); letter-spacing: 0; text-align: center; }
+.break-alert { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px; padding: 10px 12px; background: #f4f1e8; border-radius: 6px; font-size: 14px; line-height: 1.4; }
+.break-alert > span:first-child { flex: 1 1 200px; }
+.boarding { color: var(--accent); letter-spacing: .08em; text-transform: uppercase; font-weight: 600; }
+.alert-state.on { color: var(--ok); }
+.pad-help { border-top: 1px solid var(--line-soft); padding-top: 14px; }
+.pad-help h3 { font-size: 15px; margin: 0 0 4px; }
+.pad-help p { margin: 0; }
+.pad-help ol { margin: 10px 0; padding-left: 22px; display: grid; gap: 8px; line-height: 1.5; font-size: 14px; }
+@media (min-width: 1200px) { .zone-top { grid-template-columns: minmax(0, 1fr) auto auto; gap: 28px; } }
+.flight-clock { position: absolute; top: 14px; left: 50%; transform: translateX(-50%); text-shadow: 0 2px 0 rgba(12, 24, 40, .5); }
+/* The timer page in Safari */
+.safari-timer { min-height: 100dvh; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 24px; padding: 24px; text-align: center; }
+.safari-timer h1 { font-size: 26px; }
+.safari-timer video { width: min(480px, 100%); aspect-ratio: 16 / 9; border: 2px solid var(--ink); border-radius: 8px; background: #70c063; }
+.safari-timer .btn { font-size: 20px; padding: 16px 28px; }
+.safari-timer p { max-width: 460px; margin: 0; font-size: 17px; line-height: 1.5; }
+a.btn.widget-show { text-decoration: none; }

@@ -55,6 +55,62 @@ const one = (name: string) => [{ name }];
 
 export const VERSIONS: Version[] = [
   {
+    version: "4.4",
+    previous: "4.3",
+    title: "A lounge for your breaks",
+    features: [
+      {
+        title: "Take a break in the lounge",
+        tab: "Lounge",
+        text: "Stop your session at the friends' zone and choose: the lounge or home. In the lounge, you say how long your break is, and the departure board counts down for everybody. At the end you hear a sound: start again, take 5 more minutes or fly home. Without an answer, your plane flies home after 5 minutes.",
+        examples: [
+          { name: "lounge", label: "The lounge" },
+          { name: "break", label: "Your break time" },
+        ],
+        missing: "Your plane waited at the gate and nothing told you when to start again.",
+        href: { label: "Go to the friends' zone", to: "/world" },
+      },
+      {
+        title: "Alerts, also with the app closed",
+        tab: "Alerts",
+        text: "Your device tells you when your break is over, even when the app is closed. Allow it once on each device. On an iPad or iPhone, add the site to the Home Screen first: Settings shows how.",
+        examples: one("alerts"),
+        missing: "You had to keep the page open.",
+        href: { label: "Allow alerts", to: "/settings?tab=Session#alerts" },
+      },
+      {
+        title: "Change place during a session",
+        tab: "Transfer",
+        text: "Started alone in the hangar? Fly to friends takes you to their island, and Fly to hangar brings you back. The timer keeps running.",
+        examples: one("transfer"),
+        missing: "You had to stop your session first.",
+      },
+      {
+        title: "Invite your friends",
+        tab: "Invite",
+        text: "Ask friends to join you with the yellow button at the friends' zone: they get a boarding pass with Join. You also get one when a friend flies to your gate.",
+        examples: one("invite"),
+        missing: "You had to tell your friends yourself.",
+        href: { label: "Go to the friends' zone", to: "/world" },
+      },
+      {
+        title: "Your army's flag, with its real colours",
+        tab: "Flags",
+        text: "During a blocus, the flags have the right order and direction, and fade on the tail of the plane. You see a preview while you choose the colours.",
+        examples: one("flags"),
+        missing: "The stripes were always vertical, without a preview.",
+        href: { label: "Choose my flag", to: "/settings?tab=Airport" },
+      },
+    ],
+    also: [
+      "At the friends' zone, point at your own plane to choose or change your course.",
+      "The closed Tower radio is a walkie-talkie, and the Talk button says how to use it.",
+      "On the friends map, the routes start and end at the ends of the runways.",
+      "The button back to your plane only shows while your plane is away or a session runs.",
+      "In the app of the iPad's Home Screen, Show widget opens the floating timer in Safari.",
+    ],
+  },
+  {
     version: "4.3",
     previous: "4.2",
     title: "Your voice, a journey and a small timer",

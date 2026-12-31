@@ -62,7 +62,7 @@ export type Livery = {
   registration: string;
   colors: Airline["colors"];
   /** War mode: roundels, camouflage and the branch the plane flies for. */
-  mil?: { country: string; branch: string; roundel: [string, string, string]; camo: string; mark: string; kind: string };
+  mil?: { country: string; branch: string; roundel: [string, string, string]; /** The flag on the fin has horizontal stripes. */ flat: boolean; camo: string; mark: string; kind: string };
 };
 
 /** Paint of a military plane: the branch's camouflage, your country's roundel and a serial number. */
@@ -83,7 +83,7 @@ export function militaryLivery(seed: string, model: { id: string }, war: WarTag 
   const h = hash(`ser|${seed}|${model.id}`);
   const letters = "ABCDEFGHJKLMNPRSTUVWXYZ";
   const serial = `${letters[h % letters.length]}${letters[Math.floor(h / 23) % letters.length]}-${String(10 + (Math.floor(h / 529) % 90))}`;
-  return { airline, registration: serial, colors: airline.colors, mil: { country, branch, roundel, camo: st.camo, mark: st.mark, kind: st.kind } };
+  return { airline, registration: serial, colors: airline.colors, mil: { country, branch, roundel, flat: war?.stripes === "h", camo: st.camo, mark: st.mark, kind: st.kind } };
 }
 
 /**

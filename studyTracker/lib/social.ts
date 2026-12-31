@@ -15,7 +15,8 @@ import { dayKey, startOfDay, weekStart } from "./time";
 import type { IsoModel } from "./iso";
 import type { WarTag } from "./war";
 import { voicesFor, type VoiceMessage } from "./voice";
-import { inZone, keepAtZone, leaveZone } from "./friends-zone";
+import { invitesFor, type ZoneInvite } from "./zone-invites";
+import { inZone, keepAtZone, leaveZone, myRest, type Rest } from "./friends-zone";
 
 /** Someone's plane of the week, ready for the gate scene. */
 export type GatePlane = {
@@ -194,8 +195,10 @@ export const KEEP_MESSAGES_MS = 30 * 86_400_000;
 
 export type ChatMessage = { id: number; mine: boolean; text: string; at: number };
 
-/** A flight takes about 20 seconds. Closed in the air: the place is free again after this. */
+/** A flight takes about 25 seconds. Closed in the air: the place is free again after this. */
 const FLIGHT_MS = 45_000;
+/** What the boarding pass of the visit counts down from. */
+const FLIGHT_TIME_MS = 25_000;
 
 function guestsOf(uid: number, arrived: boolean): User[] {
   return (db().prepare("SELECT visitor_id id FROM visits WHERE host_id = ? AND until > ? AND arrived = ? ORDER BY since").all(uid, Date.now(), arrived ? 1 : 0) as { id: number }[]).map((r) => userById(r.id)).filter((u) => visible(u) && areFriends(uid, u.id));
@@ -221,7 +224,8 @@ export function goTo(me: User, friend: User, arrived: boolean): "visitor" | "hos
     }
     const cur = db().prepare("SELECT arrived FROM visits WHERE visitor_id = ? AND host_id = ? AND until > ?").get(me.id, friend.id, now) as { arrived: number } | undefined;
     const until = now + (arrived ? VISIT_MS : FLIGHT_MS);
-    if (cur) db().prepare("UPDATE visits SET until = ?, arrived = ? WHERE visitor_id = ?").run(until, arrived ? 1 : 0, me.id);
+    // A new take-off is a new visit. While parked, the time of the take-off stays.
+    if (cur && arrived) db().prepare("UPDATE visits SET until = ?, arrived = 1 WHERE visitor_id = ?").run(until, me.id);
     else db().prepare("INSERT OR REPLACE INTO visits (visitor_id, host_id, since, until, arrived) VALUES (?, ?, ?, ?, ?)").run(me.id, friend.id, now, until, arrived ? 1 : 0);
     return arrived && !cur?.arrived;
   }).immediate();
@@ -313,12 +317,38 @@ export function studyStarts(uid: number): StudyStart[] {
   });
 }
 
+/** A plane at my gate, or on its way to it. */
+export type Visit = Person & {
+  /** Take-off time (epoch ms). It stays the same for the whole visit. */
+  since: number;
+  arrived: boolean;
+  /** Still about this long in the air. */
+  landsIn: number;
+  /** Where it parks. */
+  gate: string | null;
+  plane: Pick<GatePlane, "model" | "seed" | "paint">;
+};
+
+/** For the boarding pass "… is flying to your airport". */
+export function visitsTo(uid: number): Visit[] {
+  const now = Date.now();
+  const rows = db().prepare("SELECT visitor_id id, since, arrived FROM visits WHERE host_id = ? AND until > ? ORDER BY since").all(uid, now) as { id: number; since: number; arrived: number }[];
+  if (!rows.length) return [];
+  const gate = gatePlane(uid, getYear(uid)).nextCode;
+  return rows.flatMap((r) => {
+    const u = userById(r.id);
+    if (!visible(u) || !areFriends(uid, u.id)) return [];
+    const { model, seed, paint } = travelPlane(u.id);
+    return [{ username: u.username, name: u.name, demo: !!u.is_demo, since: r.since, arrived: !!r.arrived, landsIn: r.arrived ? 0 : Math.max(0, r.since + FLIGHT_TIME_MS - now), gate, plane: { model, seed, paint } }];
+  });
+}
+
 /** What every page checks now and then: requests, planes parked at my gate, planes on their way to it, and friends who study. */
-export function pulse(uid: number): { /** Friends with an account, example ones included. */ friends: number; /** My plane is at the friends' zone. */ inZone: boolean; /** Voice messages sent there, while my plane is there. */ voices: VoiceMessage[]; requests: number; visitors: Visitor[]; incoming: Person[]; studying: StudyStart[] } {
+export function pulse(uid: number): { /** Friends with an account, example ones included. */ friends: number; /** My plane is at the friends' zone. */ inZone: boolean; /** Voice messages sent there, while my plane is there. */ voices: VoiceMessage[]; requests: number; visitors: Visitor[]; incoming: Person[]; visits: Visit[]; /** Invitations to the friends' zone. */ invites: ZoneInvite[]; /** My break in the lounge. */ rest: Rest | null; studying: StudyStart[] } {
   const n = (db().prepare("SELECT COUNT(*) n FROM friendships f JOIN users u ON u.id = f.from_id WHERE f.to_id = ? AND f.accepted = 0 AND u.disabled = 0").get(uid) as { n: number }).n;
   const incoming = guestsOf(uid, false).map((u) => ({ username: u.username, name: u.name, demo: !!u.is_demo }));
   const friends = (db().prepare(`SELECT COUNT(*) n FROM friendships f JOIN users u ON u.id = CASE WHEN f.from_id = @uid THEN f.to_id ELSE f.from_id END WHERE f.accepted = 1 AND (f.from_id = @uid OR f.to_id = @uid) AND u.disabled = 0 AND ${visibleUser()}`).get({ uid }) as { n: number }).n;
   const zone = inZone(uid);
   if (zone) keepAtZone(uid);
-  return { friends, inZone: zone, voices: zone ? voicesFor(uid) : [], requests: n, incoming, studying: studyStarts(uid), visitors: visitorsOf(uid).map((u) => ({ username: u.username, name: u.name, demo: !!u.is_demo, plane: travelPlane(u.id), status: statusOf(u) })) };
+  return { friends, inZone: zone, voices: zone ? voicesFor(uid) : [], requests: n, incoming, visits: visitsTo(uid), invites: invitesFor(uid), rest: zone ? myRest(uid) : null, studying: studyStarts(uid), visitors: visitorsOf(uid).map((u) => ({ username: u.username, name: u.name, demo: !!u.is_demo, plane: travelPlane(u.id), status: statusOf(u) })) };
 }
