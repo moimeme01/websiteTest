@@ -50,7 +50,7 @@ export default function Alerts() {
     <section ref={box} id="alerts" className="card col" style={{ gap: 12 }}>
       <h2 style={{ margin: 0 }}>Alerts</h2>
       <p className="lbl" style={{ margin: 0 }}>
-        A break in the lounge ends with a sound on the page. With alerts allowed, your device also tells you when the app is closed or the screen is locked. Allow them on each device you use.
+        A break in the lounge ends with a sound on the page. With alerts allowed, your device also tells you when the app is closed or the screen is locked. It does the same when a friend invites you to the friends' island. Allow them on each device you use.
       </p>
       {state && (
         <div className="row wrap">
@@ -99,6 +99,24 @@ export default function Alerts() {
           </li>
         </ol>
         <p className="lbl">Nothing arrives? Look at Settings, Notifications, Airport on your iPad, and switch off Focus or Do Not Disturb.</p>
+      </div>
+      <div className="pad-help">
+        <h3>On a Mac, with the logo of Airport</h3>
+        <p className="lbl">In Safari, Apple shows the Safari logo on every alert. An app in your Dock shows its own. This needs macOS Sonoma or newer.</p>
+        <ol>
+          <li>
+            Open this site in <b>Safari</b>. In the menu at the top, choose <b>File</b>, then <b>Add to Dock</b>.
+          </li>
+          <li>
+            Open <b>Airport</b> from your Dock, and log in if it asks.
+          </li>
+          <li>
+            Come back here in that app (Settings, Session) and click <b>Allow alerts</b>.
+          </li>
+          <li>
+            Were alerts already on in Safari? Click <b>Turn off</b> there, or each alert comes twice.
+          </li>
+        </ol>
       </div>
     </section>
   );

@@ -31,10 +31,14 @@ export default function BreakAlert() {
   useEffect(() => {
     keepAlerts().catch(() => {});
     // An alert was clicked while this page was open.
-    const go = (e: MessageEvent) => typeof e.data?.open === "string" && e.data.open.startsWith("/") && window.location.pathname !== BASE_PATH + e.data.open && router.push(e.data.open);
+    const go = (e: MessageEvent) => {
+      // The boarding pass of an invitation shows on every page.
+      if (e.data?.look) return void reload();
+      if (typeof e.data?.open === "string" && e.data.open.startsWith("/") && window.location.pathname !== BASE_PATH + e.data.open) router.push(e.data.open);
+    };
     navigator.serviceWorker?.addEventListener("message", go);
     return () => navigator.serviceWorker?.removeEventListener("message", go);
-  }, [router]);
+  }, [router, reload]);
   useEffect(() => {
     if (!until) return;
     window.addEventListener("pointerdown", wakeSound);

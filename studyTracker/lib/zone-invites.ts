@@ -3,6 +3,7 @@
  * quarter of an hour, when it is answered, or when whoever sent it flies home.
  */
 import { db } from "./db";
+import { push } from "./push";
 import { HttpError, userById, type User } from "./auth";
 import { inZone, sendDemoFriend, zoneState } from "./friends-zone";
 import { friendOrThrow, friendsOf, statusOf, travelPlane, type GatePlane, type Person, type Status } from "./social";
@@ -42,7 +43,12 @@ export function inviteToZone(me: User, username: unknown) {
   const now = Date.now();
   db().prepare("DELETE FROM zone_invites WHERE at < ?").run(now - INVITE_MS);
   // Asked twice: the first one still counts, so that nobody gets it again and again.
-  db().prepare("INSERT OR IGNORE INTO zone_invites (from_id, to_id, at) VALUES (?, ?, ?)").run(me.id, friend.id, now);
+  const added = db().prepare("INSERT OR IGNORE INTO zone_invites (from_id, to_id, at) VALUES (?, ?, ?)").run(me.id, friend.id, now).changes;
+  const invite = added && invitesFor(friend.id).find((i) => i.username === me.username);
+  if (!invite) return;
+  // Also on the devices of my friend, with the app closed. I don't wait for it.
+  const there = invite.there.length > 3 ? `${invite.there.slice(0, 2).join(", ")} and ${invite.there.length - 2} more` : invite.there.join(", ").replace(/, ([^,]*)$/, " and $1");
+  push(friend.id, { title: `${me.name} invites you to the friends' island`, body: `${there ? `Already there: ${there}. ` : ""}Click to answer.`, url: "/", stay: true, tag: `invite-${me.username}` }, INVITE_MS / 1000).catch((e) => console.error("Invitation alert:", (e as Error).message));
 }
 
 /** "Not now". The sender is not told; their list only says "Invited". */

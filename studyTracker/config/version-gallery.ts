@@ -73,7 +73,7 @@ export const VERSIONS: Version[] = [
       {
         title: "Alerts, also with the app closed",
         tab: "Alerts",
-        text: "Your device tells you when your break is over, even when the app is closed. Allow it once on each device. On an iPad or iPhone, add the site to the Home Screen first: Settings shows how.",
+        text: "Your device tells you when your break is over or a friend invites you, even when the app is closed. Allow it once on each device. On an iPad or iPhone, add the site to the Home Screen first: Settings shows how.",
         examples: one("alerts"),
         missing: "You had to keep the page open.",
         href: { label: "Allow alerts", to: "/settings?tab=Session#alerts" },
@@ -103,6 +103,7 @@ export const VERSIONS: Version[] = [
       },
     ],
     also: [
+      "Zoom on the friends' island with the plus and minus buttons, or pinch. Drag to move around.",
       "At the friends' zone, point at your own plane to choose or change your course.",
       "The closed Tower radio is a walkie-talkie, and the Talk button says how to use it.",
       "On the friends map, the routes start and end at the ends of the runways.",

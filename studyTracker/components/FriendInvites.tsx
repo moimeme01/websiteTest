@@ -5,6 +5,7 @@ import PlaneThumb from "./PlaneThumb";
 import { desktopState, useSocial } from "./SocialProvider";
 import { useNight } from "./useNight";
 import { BASE_PATH } from "@/config/base-path";
+import { alertState } from "@/lib/alerts";
 import { api } from "@/lib/client";
 
 const KEY = "airport.invites.";
@@ -38,15 +39,19 @@ export default function FriendInvites({ user }: { user: string }) {
     if (document.visibilityState === "visible" || desktopState() !== "granted") return;
     for (const i of invites) {
       if (!claim(user, i.at)) continue;
-      try {
-        const n = new Notification(`${i.name} invites you to ${place}`, { body: i.there.length ? `Already there: ${i.there.join(", ")}` : undefined, tag: `invite-${i.username}`, icon: `${BASE_PATH}/icon.svg` });
-        n.onclick = () => {
-          window.focus();
-          n.close();
-        };
-      } catch {
-        /* phones refuse this: the pass is on the page */
-      }
+      alertState()
+        .then((state) => {
+          // The server has sent it to this browser already.
+          if (state === "on") return;
+          const n = new Notification(`${i.name} invites you to ${place}`, { body: i.there.length ? `Already there: ${i.there.join(", ")}` : undefined, tag: `invite-${i.username}`, icon: `${BASE_PATH}/icon-192.png` });
+          n.onclick = () => {
+            window.focus();
+            n.close();
+          };
+        })
+        .catch(() => {
+          /* phones refuse this: the pass is on the page */
+        });
     }
   }, [invites, user, place]);
 

@@ -63,7 +63,7 @@ export function unsubscribe(uid: number, endpoint: unknown) {
   db().prepare("DELETE FROM push_subs WHERE user_id = ? AND endpoint = ?").run(uid, String(endpoint ?? ""));
 }
 
-export type Alert = { title: string; body: string; /** Page to open, e.g. "/zone". */ url: string; /** A new alert with the same tag takes the place of the old one. */ tag: string };
+export type Alert = { title: string; body: string; /** Page to open, e.g. "/zone". */ url: string; /** When the app is open somewhere, stay on that page. */ stay?: boolean; /** A new alert with the same tag takes the place of the old one. */ tag: string };
 
 /** To every browser of this person that allowed alerts (`only`: one of them). Returns how many were accepted. */
 export async function push(uid: number, alert: Alert, ttl: number, only?: string): Promise<number> {

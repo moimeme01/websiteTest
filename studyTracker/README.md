@@ -135,6 +135,8 @@ where to go, the lounge or home. In the lounge you choose the length of your bre
 countdown. Your plane waits at its gate, with the page open or closed. At the end there is a sound and a question on every page.
 Whoever does not answer within 5 minutes flies home.
 
+The buttons at the right zoom on the island (`components/ZoneCanvas.tsx`); pinch, Ctrl or ⌘ + wheel, and drag work too.
+
 **Fly to friends** in the hangar and **Fly to hangar** at the zone change place during a session. The timer keeps running.
 
 **Invitations** (`lib/zone-invites.ts`): **+ Invite friends** at the zone sends a boarding pass to a friend, on every page they open.
@@ -337,11 +339,12 @@ shows nothing.
 ## Alerts
 
 A user allows alerts for each device in **Settings → Session**, or when choosing a break. The server then sends one when the break in
-the lounge ends, also when the app is closed (`lib/push.ts`, `public/sw.js`). It goes through the push service of the browser's
+the lounge ends or a friend invites them to the friends' zone, also when the app is closed (`lib/push.ts`, `public/sw.js`). It goes through the push service of the browser's
 maker (Apple, Google, Mozilla or Microsoft), encrypted for that browser, so the server must be able to reach the internet.
 
 - Alerts need HTTPS (or `localhost`, but Apple refuses `localhost`).
 - On an iPhone or iPad they only work from the Home Screen, with iOS or iPadOS 16.4 or newer. Settings shows the steps.
+- In Safari on a Mac, alerts always have the Safari logo. Added to the Dock (macOS Sonoma or newer), the app shows its own. Settings shows the steps.
 - They stop when the user logs out on that device.
 
 ## Airport journey

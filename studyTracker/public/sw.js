@@ -10,7 +10,7 @@ self.addEventListener("push", (e) => {
     /* an empty message */
   }
   const base = self.registration.scope.replace(/\/$/, "");
-  e.waitUntil(self.registration.showNotification(a.title || "Airport", { body: a.body, tag: a.tag, renotify: !!a.tag, icon: `${base}/icon-192.png`, data: { url: a.url || "/" } }));
+  e.waitUntil(self.registration.showNotification(a.title || "Airport", { body: a.body, tag: a.tag, renotify: !!a.tag, icon: `${base}/icon-192.png`, data: { url: a.url || "/", stay: !!a.stay } }));
 });
 
 self.addEventListener("notificationclick", (e) => {
@@ -22,7 +22,7 @@ self.addEventListener("notificationclick", (e) => {
       const pages = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
       const page = pages.find((c) => c.url.startsWith(base));
       if (!page) return self.clients.openWindow(base + url);
-      page.postMessage({ open: url });
+      page.postMessage(e.notification.data && e.notification.data.stay ? { look: true } : { open: url });
       return page.focus();
     })(),
   );

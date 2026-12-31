@@ -15,6 +15,10 @@ import { Wave } from "./VoiceProvider";
 const ZOOM_S = 2.6;
 /** Pixels per zone unit at the end of the flight, see WorldMap. */
 const CLOSE = 7.3;
+/** Never closer than this many pixels per zone unit. */
+const NEAREST = 13;
+/** What the user did to the camera: closer (z above 1) or further, and moved, in zone units. */
+type View = { z: number; u: number; v: number };
 const ease = (t: number) => (t <= 0 ? 0 : t >= 1 ? 1 : t * t * (3 - 2 * t));
 
 const hashN = (n: number) => {
@@ -89,6 +93,103 @@ export default function ZoneCanvas({ state, night, landed, myStatus, says, speak
   const traffic = useRef<ZoneTraffic | null>(null);
   const fresh = useRef(landed);
   const secs = () => performance.now() / 1000;
+  const view = useRef<View>({ z: 1, u: 0, v: 0 });
+  /** The view glides there. Null: it is there. */
+  const goal = useRef<View | null>(null);
+  /** The view changed: draw it now. */
+  const dirty = useRef(false);
+  /** The camera without the user, and the land in zone units around the middle, from the last drawing. */
+  const base = useRef({ S: 1, u: 0, v: 0, land: { u: 0, v: 0, w: 1, h: 1 } });
+  /** The whole island between the top bar and the cards. */
+  const whole = (): View => {
+    const { S, u, v, land } = base.current;
+    const [top, low] = [84, 96];
+    const all = Math.min((size.w - 16) / land.w, (size.h - top - low) / land.h);
+    return { z: all / S, u: land.u - u, v: land.v + (low - top) / 2 / all - v };
+  };
+  const limit = (n: View): View => {
+    const { S, u, v, land } = base.current;
+    const clamp = (x: number, mid: number, half: number) => Math.max(mid - half, Math.min(mid + half, x));
+    return { z: Math.max(Math.min(1, whole().z) * 0.9, Math.min(Math.max(NEAREST / S, 1.2), n.z)), u: clamp(n.u, land.u - u, land.w / 2), v: clamp(n.v, land.v - v, land.h / 2) };
+  };
+  const zoomBy = (f: number) => {
+    const n = goal.current ?? view.current;
+    goal.current = limit({ ...n, z: n.z * f });
+  };
+  /** Closer or further at a point of the screen, which stays where it is. */
+  const zoomAt = (f: number, clientX: number, clientY: number) => {
+    const r = box.current!.getBoundingClientRect();
+    const [x, y] = [clientX - r.left - size.w / 2, clientY - r.top - size.h / 2];
+    const o = view.current;
+    const S = base.current.S;
+    const { z } = limit({ ...o, z: o.z * f });
+    goal.current = null;
+    view.current = limit({ z, u: o.u + x / S / o.z - x / S / z, v: o.v + y / S / o.z - y / S / z });
+    dirty.current = true;
+  };
+  const moveBy = (dx: number, dy: number) => {
+    const o = view.current;
+    const k = base.current.S * o.z;
+    goal.current = null;
+    view.current = limit({ ...o, u: o.u - dx / k, v: o.v - dy / k });
+    dirty.current = true;
+  };
+  const zoomer = useRef(zoomAt);
+  zoomer.current = zoomAt;
+  /** Fingers or the mouse on the island. */
+  const fingers = useRef(new Map<number, { x: number; y: number }>());
+  const dragged = useRef(false);
+  const start = useRef({ x: 0, y: 0 });
+  const press = (e: React.PointerEvent) => {
+    if (e.button !== 0 || (e.target as HTMLElement).closest(".zoom-ctl, .zone-pass")) return;
+    if (!fingers.current.size) {
+      dragged.current = false;
+      start.current = { x: e.clientX, y: e.clientY };
+    }
+    fingers.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  };
+  const move = (e: React.PointerEvent) => {
+    const f = fingers.current;
+    const was = f.get(e.pointerId);
+    if (!was) return;
+    const now = { x: e.clientX, y: e.clientY };
+    if (f.size === 1 && !dragged.current && Math.hypot(now.x - start.current.x, now.y - start.current.y) < 6) return;
+    if (!dragged.current) {
+      dragged.current = true;
+      for (const id of f.keys()) box.current?.setPointerCapture(id);
+    }
+    const other = [...f].find(([id]) => id !== e.pointerId)?.[1];
+    f.set(e.pointerId, now);
+    if (!other) return moveBy(now.x - was.x, now.y - was.y);
+    // Two fingers: the middle moves the island, their distance zooms.
+    moveBy((now.x - was.x) / 2, (now.y - was.y) / 2);
+    zoomAt(Math.hypot(now.x - other.x, now.y - other.y) / Math.max(1, Math.hypot(was.x - other.x, was.y - other.y)), (now.x + other.x) / 2, (now.y + other.y) / 2);
+  };
+  const release = (e: React.PointerEvent) => fingers.current.delete(e.pointerId);
+  useEffect(() => {
+    const el = box.current!;
+    // Ctrl or ⌘ and the wheel, and two fingers on a trackpad. Safari has its own event for those.
+    const wheel = (e: WheelEvent) => {
+      if (!e.ctrlKey && !e.metaKey) return;
+      e.preventDefault();
+      zoomer.current(Math.exp(-e.deltaY * 0.01), e.clientX, e.clientY);
+    };
+    let scale = 1;
+    const gesture = (e: Event) => {
+      e.preventDefault();
+      const g = e as Event & { scale: number; clientX: number; clientY: number };
+      if (e.type === "gesturechange" && !fingers.current.size) zoomer.current(g.scale / scale, g.clientX, g.clientY);
+      scale = e.type === "gesturestart" ? 1 : g.scale;
+    };
+    el.addEventListener("wheel", wheel, { passive: false });
+    el.addEventListener("gesturestart", gesture);
+    el.addEventListener("gesturechange", gesture);
+    return () => {
+      el.removeEventListener("wheel", wheel);
+      el.removeEventListener("gesturestart", gesture);
+      el.removeEventListener("gesturechange", gesture);
+    };
+  }, []);
 
   useLayoutEffect(() => {
     const el = box.current!;
@@ -177,6 +278,22 @@ export default function ZoneCanvas({ state, night, landed, myStatus, says, speak
         S *= Math.pow(Sw / S, f);
         v0 += (vw - v0) * f;
       }
+      /* The user's zoom, on top of all that. */
+      base.current = { S, u: u0, v: v0, land: { u: (ground.canvas.width / 2 - ground.ox) / ZONE_K, v: (ground.canvas.height / 2 - ground.oy) / ZONE_K, w: ground.canvas.width / ZONE_K, h: ground.canvas.height / ZONE_K } };
+      const to = goal.current;
+      if (to) {
+        const o = view.current;
+        const q = reduce ? 1 : 1 - Math.exp(-dt * 9);
+        view.current = { z: o.z * Math.pow(to.z / o.z, q), u: o.u + (to.u - o.u) * q, v: o.v + (to.v - o.v) * q };
+        if (reduce || Math.abs(to.z / view.current.z - 1) + (Math.abs(to.u - view.current.u) + Math.abs(to.v - view.current.v)) / 60 < 0.002) {
+          view.current = to;
+          goal.current = null;
+        }
+      }
+      dirty.current = false;
+      S *= view.current.z;
+      u0 += view.current.u;
+      v0 += view.current.v;
       const X = (u: number) => (u - u0) * S * dpr + W / 2;
       const Y = (v: number) => (v - v0) * S * dpr + H / 2;
       const f = (S * dpr) / ZONE_K;
@@ -246,7 +363,9 @@ export default function ZoneCanvas({ state, night, landed, myStatus, says, speak
         const sx = X(x - y) / dpr;
         const sy = Y((x + y) / 2 - h) / dpr;
         el.style.transform = `translate(${Math.max(half, Math.min(size.w - half, sx)).toFixed(1)}px, ${sy.toFixed(1)}px) translate(-50%, -100%)`;
-        el.style.opacity = e < 0.75 || (rolls && (sx < 0 || sx > size.w || sy < 0)) ? "0" : "1";
+        // A plane next to the screen has no name on it (zoomed in, a plane at the gate may be half in the picture).
+        const edge = rolls ? 0 : half;
+        el.style.opacity = e < 0.75 || sx < -edge || sx > size.w + edge || sy < 0 || sy > size.h + 60 ? "0" : "1";
         if (!el.classList.contains("mine")) continue;
         // The plane under my plate answers to the mouse too, and the boarding pass opens next to it.
         el.style.setProperty("--hit-w", `${Math.max(70, m.length * 1.3 * S).toFixed(0)}px`);
@@ -267,7 +386,7 @@ export default function ZoneCanvas({ state, night, landed, myStatus, says, speak
       const now = ms / 1000;
       const smooth = (traffic.current?.lively(now) && !reduce) || (landed && now - t0.current < ZOOM_S + 0.5);
       // Nobody moves: 10 pictures a second are enough for the fire and the people.
-      if (smooth || now - last > (reduce ? 1 : 0.1)) {
+      if (smooth || goal.current || dirty.current || now - last > (reduce ? 1 : 0.1)) {
         last = now;
         draw(now);
       }
@@ -280,7 +399,19 @@ export default function ZoneCanvas({ state, night, landed, myStatus, says, speak
 
   const others = state.members.filter((m) => !m.me).length;
   return (
-    <div ref={box} className="zone-canvas">
+    <div
+      ref={box}
+      className="zone-canvas zone-move"
+      onPointerDown={press}
+      onPointerMove={move}
+      onPointerUp={release}
+      onPointerCancel={release}
+      onClickCapture={(e) => {
+        // The end of a drag is no click on my plane.
+        if (dragged.current && !(e.target as HTMLElement).closest(".zoom-ctl, .zone-pass")) e.stopPropagation();
+        dragged.current = false;
+      }}
+    >
       <canvas ref={ref} role="img" aria-label={`${night ? "The campfire" : "The friends' zone"}: your plane and ${others} other${others === 1 ? "" : "s"}`} />
       {state.members.map((m) => (
         <div
@@ -299,6 +430,19 @@ export default function ZoneCanvas({ state, night, landed, myStatus, says, speak
           {edit.pass}
         </div>
       )}
+      <div className="zoom-ctl">
+        <button type="button" onClick={() => zoomBy(1.5)} aria-label="Zoom in" title="Zoom in">
+          +
+        </button>
+        <button type="button" onClick={() => zoomBy(1 / 1.5)} aria-label="Zoom out" title="Zoom out">
+          −
+        </button>
+        <button type="button" onClick={() => (goal.current = whole())} aria-label="See the whole island" title="See the whole island">
+          <svg width="16" height="16" viewBox="0 0 14 14" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="2">
+            <path d="M1 5V1h4M9 1h4v4M13 9v4H9M5 13H1V9" />
+          </svg>
+        </button>
+      </div>
     </div>
   );
 }
