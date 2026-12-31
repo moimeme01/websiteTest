@@ -15,7 +15,7 @@ import { getSettings } from "./data";
 import { islandOf, listeners, loungeSince, zoneGroup } from "./friends-zone";
 import { VOICE_KEEP_MS, VOICE_MAX_S, VOICE_RATE } from "@/config/voice";
 
-export type VoiceMessage = { id: number; username: string; name: string; mine: boolean; /** Their gate at that time: it gives the colour. */ gate: number; /** Length of the message. */ ms: number; /** Loudness from start to end, each 0–9. */ peaks: string; at: number };
+export type VoiceMessage = { id: number; username: string; name: string; mine: boolean; /** From the gates of the friends' zone: it never plays by itself, it waits in the radio. */ quiet: boolean; /** Their gate at that time: it gives the colour. */ gate: number; /** Length of the message. */ ms: number; /** Loudness from start to end, each 0–9. */ peaks: string; at: number };
 
 const DIR = path.join(path.dirname(DB_PATH), "voice");
 const fileOf = (id: number) => path.join(DIR, `${id}.wav`);
@@ -33,11 +33,11 @@ function here(uid: number) {
 export function voicesFor(uid: number): VoiceMessage[] {
   return (
     db()
-      .prepare(`SELECT v.id, v.from_id, v.gate, v.ms, v.peaks, v.at, u.username, u.name FROM voice_messages v JOIN voice_heard h ON h.voice_id = v.id AND h.user_id = ? JOIN users u ON u.id = v.from_id WHERE v.at > ? AND ${here(uid)} AND ${visibleUser()} ORDER BY v.id DESC LIMIT 60`)
-      .all(uid, Date.now() - VOICE_KEEP_MS) as { id: number; from_id: number; gate: number; ms: number; peaks: string; at: number; username: string; name: string }[]
+      .prepare(`SELECT v.id, v.from_id, v.gate, v.ms, v.peaks, v.at, v.lounge = 0 AND v.island IS NULL quiet, u.username, u.name FROM voice_messages v JOIN voice_heard h ON h.voice_id = v.id AND h.user_id = ? JOIN users u ON u.id = v.from_id WHERE v.at > ? AND ${here(uid)} AND ${visibleUser()} ORDER BY v.id DESC LIMIT 60`)
+      .all(uid, Date.now() - VOICE_KEEP_MS) as { id: number; from_id: number; gate: number; ms: number; peaks: string; at: number; quiet: number; username: string; name: string }[]
   )
     .reverse()
-    .map(({ from_id, ...v }) => ({ ...v, mine: from_id === uid }));
+    .map(({ from_id, ...v }) => ({ ...v, quiet: !!v.quiet, mine: from_id === uid }));
 }
 
 /** The samples of a recording, or an error when it is not exactly what our own page makes: a mono WAV of 16 bits. */

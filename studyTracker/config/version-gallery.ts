@@ -97,7 +97,12 @@ export const VERSIONS: Version[] = [
         href: { label: "Choose your departure", to: "/settings?tab=Session" },
       },
     ],
-    also: ["An invitation also shows while your plane is on another island."],
+    also: [
+      "An invitation also shows while your plane is on another island.",
+      "4.6.1: a badge with a cup and the time left stands over the plane of everybody on a break.",
+      "4.6.1: after a session on an island you choose the lounge, home or a new session. Without an answer your plane flies home after 2 minutes.",
+      "4.6.1: at the friends' zone, voice messages wait in the radio until you press play. On private islands and in the lounge they can still play by themselves.",
+    ],
   },
   {
     version: "4.5",

@@ -41,9 +41,9 @@ export default function Session({ settings }: { settings: Settings }) {
         </label>
         <label className="check">
           <input type="checkbox" checked={hear} onChange={(e) => { setHear(e.target.checked); put(voice, { voiceHear: e.target.checked }); }} />
-          Play voice messages when they arrive
+          Play voice messages when they arrive on a private island or in the lounge
         </label>
-        <span className="lbl">When this is off, nothing plays. A silent message asks if you want to accept each one.</span>
+        <span className="lbl">When this is off, a silent message asks if you want to accept each one. At the friends&apos; zone they always wait in the radio until you press play.</span>
         {voice.status}
       </section>
 

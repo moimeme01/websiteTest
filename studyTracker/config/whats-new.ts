@@ -10,6 +10,7 @@
  * version without a line shows nothing.
  */
 export const WHATS_NEW: { version: string; gallery: string }[] = [
+  { version: "4.6.1", gallery: "4.6" },
   { version: "4.6.0", gallery: "4.6" },
   { version: "4.5.1", gallery: "4.5" },
   { version: "4.5.0", gallery: "4.5" },

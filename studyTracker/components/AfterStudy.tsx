@@ -1,29 +1,29 @@
 "use client";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import Dialog from "./Dialog";
 import { HomePicture, LoungePicture, resting } from "./LoungeCanvas";
-import { nameList } from "./StartChoice";
+import { keepZoneJob, nameList } from "./StartChoice";
 import { useNight } from "./useNight";
 import { useSocial } from "./SocialProvider";
 import { useTimer } from "./TimerProvider";
-import { BREAK_CHOICES, BREAK_DEFAULT, BREAK_MAX_MIN } from "@/config/lounge";
+import { BREAK_CHOICES, BREAK_DEFAULT, BREAK_MAX_MIN, WHERE_MS } from "@/config/lounge";
 import { allowAlerts, alertState, type AlertState } from "@/lib/alerts";
 import { api } from "@/lib/client";
 import type { ZoneState } from "@/lib/friends-zone";
-import { hearRest } from "@/lib/rest";
+import { endOf, fmtLeft, hearRest } from "@/lib/rest";
 import { fmtDuration, fmtTime } from "@/lib/time";
 
-type Ask = { /** The session that was saved. */ ms: number | null; step: "where" | "time" };
+type Ask = { /** The session that was saved. */ ms: number | null; step: "where" | "time"; /** After a session: no answer until then, and the plane flies home. Null: I asked for a break myself. */ end: number | null };
 
 /** The session is over: when my plane is at the friends' zone, ask where to go now. */
 export async function askWhere(ms: number | null) {
   const z = await api<ZoneState>("/api/zone").catch(() => null);
-  if (z?.members.some((m) => m.me && m.arrived)) window.dispatchEvent(new CustomEvent<Ask>("airport:where", { detail: { ms, step: "where" } }));
+  if (z?.members.some((m) => m.me && m.arrived)) window.dispatchEvent(new CustomEvent<Ask>("airport:where", { detail: { ms, step: "where", end: Date.now() + WHERE_MS } }));
 }
 /** The question about the break time alone. */
-export const askBreak = () => window.dispatchEvent(new CustomEvent<Ask>("airport:where", { detail: { ms: null, step: "time" } }));
+export const askBreak = () => window.dispatchEvent(new CustomEvent<Ask>("airport:where", { detail: { ms: null, step: "time", end: null } }));
 /** To the page of the zone, when it is open: look again, or fly home. */
 export const tellZone = (what: "look" | "home") => window.dispatchEvent(new CustomEvent("airport:zone", { detail: what }));
 
@@ -73,12 +73,36 @@ function AlertLine() {
   );
 }
 
-/** After Stop & save at the friends' zone: the lounge or home, then the time of the break. */
+/** What is left to answer. */
+function Left({ end, over }: { end: number; over: () => void }) {
+  const [now, setNow] = useState(() => Date.now());
+  const act = useRef(over);
+  act.current = over;
+  useEffect(() => {
+    const id = setInterval(() => setNow(Date.now()), 500);
+    const go = setTimeout(() => act.current(), Math.max(0, end - Date.now()));
+    return () => {
+      clearInterval(id);
+      clearTimeout(go);
+    };
+  }, [end]);
+  return (
+    <span className="lbl">
+      Without an answer your plane flies home in <b className="clock">{fmtLeft(end - now)}</b>.
+    </span>
+  );
+}
+
+/**
+ * After a session on an island: the lounge or home, then the time of the break.
+ * It has to be answered, so nobody stays at a gate without studying.
+ */
 export default function AfterStudy() {
-  const { fly, timer } = useTimer();
-  const { reload } = useSocial();
+  const { fly, timer, act } = useTimer();
+  const { reload, where } = useSocial();
   const { night } = useNight();
   const path = usePathname();
+  const router = useRouter();
   const [ask, setAsk] = useState<Ask | null>(null);
   const [zone, setZone] = useState<ZoneState | null>(null);
   const [min, setMin] = useState(String(BREAK_DEFAULT));
@@ -86,8 +110,12 @@ export default function AfterStudy() {
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
 
+  /** Answered here, but the last news of the server may be older than that. */
+  const answered = useRef(false);
+
   useEffect(() => {
     const open = (e: Event) => {
+      answered.current = false;
       setZone(null);
       setError("");
       setMin(String(BREAK_DEFAULT));
@@ -100,6 +128,19 @@ export default function AfterStudy() {
     window.addEventListener("airport:where", open);
     return () => window.removeEventListener("airport:where", open);
   }, []);
+  // The page was loaded again before the answer, or the session ended on another device.
+  const until = where?.until ?? 0;
+  useEffect(() => {
+    if (!until) answered.current = false;
+    else if (!answered.current && !ask && where) window.dispatchEvent(new CustomEvent<Ask>("airport:where", { detail: { ms: null, step: "where", end: endOf(where) } }));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [until]);
+  // Answered on another device, or the server sent my plane home.
+  const had = useRef(0);
+  useEffect(() => {
+    if (had.current && !until) setAsk((a) => (a?.end ? null : a));
+    had.current = until;
+  }, [until]);
   const step = ask?.step;
   useEffect(() => {
     if (step !== "time") return;
@@ -114,7 +155,11 @@ export default function AfterStudy() {
   const me = zone?.members.find((m) => m.me);
   const n = Math.round(Number(min));
   const good = n >= 1 && n <= BREAK_MAX_MIN;
-  const close = () => setAsk(null);
+  const close = () => {
+    answered.current = true;
+    setAsk(null);
+  };
+  const must = ask.end !== null;
   const run = async (fn: () => Promise<void>) => {
     setBusy(true);
     setError("");
@@ -133,6 +178,12 @@ export default function AfterStudy() {
       await api("/api/zone", "POST", { leave: true });
       reload();
     });
+  const again = () =>
+    run(async () => {
+      if (path === "/zone") return act("start");
+      keepZoneJob(null);
+      router.push("/zone?start=1");
+    });
   const lounge = () =>
     run(async () => {
       await api("/api/zone", "POST", { lounge: n });
@@ -141,9 +192,10 @@ export default function AfterStudy() {
       else fly("in", "/zone");
     });
 
+  const left = ask.end !== null && <Left end={ask.end} over={home} />;
   if (ask.step === "where")
     return (
-      <Dialog label="Where to now?" className="where" onClose={close}>
+      <Dialog label="Where to now?" className="where" onClose={() => {}}>
         <h2>{ask.ms === null ? "Where to now?" : `Session saved: ${fmtDuration(ask.ms)}. Where to now?`}</h2>
         <div className="where-cards">
           <button type="button" disabled={busy} onClick={() => setAsk({ ...ask, step: "time" })}>
@@ -162,10 +214,16 @@ export default function AfterStudy() {
           </button>
         </div>
         {error && <div className="error">{error}</div>}
+        <div className="between wrap">
+          {left}
+          <button type="button" className="btn ghost" disabled={busy} onClick={again}>
+            Study again
+          </button>
+        </div>
       </Dialog>
     );
   return (
-    <Dialog label="How long is your break?" className="small" onClose={close}>
+    <Dialog label="How long is your break?" className="small" onClose={must ? () => {} : close}>
       <h2>How long is your break?</h2>
       <div className="pills" role="group" aria-label="Minutes">
         {BREAK_CHOICES.map((m) => (
@@ -180,9 +238,10 @@ export default function AfterStudy() {
       </label>
       <p style={{ margin: 0, lineHeight: 1.5 }}>{good ? `You get an alert when it is over, at ${fmtTime(new Date((now || Date.now()) + n * 60_000))}.` : `Choose 1 to ${BREAK_MAX_MIN} minutes.`}</p>
       <AlertLine />
+      {left}
       {error && <div className="error">{error}</div>}
       <div className="row" style={{ justifyContent: "flex-end" }}>
-        <button type="button" className="btn ghost" onClick={() => (ask.ms === null ? close() : setAsk({ ...ask, step: "where" }))}>
+        <button type="button" className="btn ghost" onClick={() => (must ? setAsk({ ...ask, step: "where" }) : close())}>
           Back
         </button>
         <button type="button" className="btn go" disabled={!good || busy} onClick={lounge}>

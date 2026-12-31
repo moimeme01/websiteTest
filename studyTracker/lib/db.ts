@@ -227,6 +227,9 @@ function migrate(db: Database.Database) {
     // A break in the lounge, see lib/lounge.ts.
     if (!hasColumn(db, "zone", "break_until")) db.exec("ALTER TABLE zone ADD COLUMN break_from INTEGER; ALTER TABLE zone ADD COLUMN break_until INTEGER; ALTER TABLE zone ADD COLUMN break_told INTEGER NOT NULL DEFAULT 0");
 
+    // The session of a plane on an island ended: when, and since when the app asks where to go now.
+    if (!hasColumn(db, "zone", "stopped_at")) db.exec("ALTER TABLE zone ADD COLUMN stopped_at INTEGER; ALTER TABLE zone ADD COLUMN asked_at INTEGER");
+
     // Said in the lounge: only for the people in it.
     for (const t of ["zone_messages", "voice_messages"]) if (!hasColumn(db, t, "lounge")) db.exec(`ALTER TABLE ${t} ADD COLUMN lounge INTEGER NOT NULL DEFAULT 0`);
 

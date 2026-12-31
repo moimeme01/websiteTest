@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import type { ZoneMember, ZoneState } from "@/lib/friends-zone";
+import type { Rest, ZoneMember, ZoneState } from "@/lib/friends-zone";
 import type { Status } from "@/lib/social";
 import { getModel } from "@/lib/iso";
 import { ZONE_HOLD, zoneGround, zoneThings, type ZoneGuest, type ZoneThing } from "@/lib/zone";
@@ -8,6 +8,7 @@ import { ZONE_K, beamOf, landingLight, movingPlanes, nightLights } from "@/lib/z
 import { ZoneTraffic } from "@/lib/zone-traffic";
 import { HOLD_LIFT, HOLD_STEP } from "@/lib/flight";
 import { cssAt } from "@/lib/people-colors";
+import { endOf, fmtLeft } from "@/lib/rest";
 import { AirportSign, LiveTimer, useArrival } from "./StatusTag";
 import { Wave } from "./VoiceProvider";
 
@@ -31,6 +32,29 @@ export type Speaks = { username: string; peaks: string; part: number; live?: boo
 
 /** My course, chosen on my own plane. */
 export type CourseEdit = { open: boolean; toggle: () => void; /** The boarding pass, while it is open. */ pass: React.ReactNode };
+
+/** What is left of a break. */
+function RestLeft({ rest }: { rest: Rest }) {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const id = setInterval(() => setNow(Date.now()), 500);
+    return () => clearInterval(id);
+  }, []);
+  const left = endOf(rest) - now;
+  return <>{left > 0 ? `Break · ${fmtLeft(left)}` : "Boarding"}</>;
+}
+
+/** Over the plane of somebody in the lounge: a cup, to see from far away. */
+function BreakBadge() {
+  return (
+    <span className="break-badge" role="img" aria-label="On a break in the lounge">
+      <svg width="30" height="30" viewBox="0 0 16 16" shapeRendering="crispEdges" aria-hidden="true">
+        <path fill="#1c1c1e" d="M1 6h1v7H1zM2 5h10v1H2zM12 6h1v1h2v1h-2v3h2v1h-2v1h-1zM15 8h1v3h-1zM2 13h1v1H2zM3 14h9v1H3zM4 1h1v1H4zM5 2h1v2H5zM8 0h1v2H8zM9 2h1v2H9z" />
+        <path fill="#8a4b20" d="M3 7h8v2H3z" />
+      </svg>
+    </span>
+  );
+}
 
 /** What is written over a plane. */
 function Plate({ m, status, says, speaks, edit }: { m: ZoneMember; status: Status; says?: { id: number; text: string }; speaks: Speaks | null; /** My plane during a session: choose or change the course. */ edit?: CourseEdit }) {
@@ -69,9 +93,10 @@ function Plate({ m, status, says, speaks, edit }: { m: ZoneMember; status: Statu
           {status.course}
         </span>
       )}
+      {m.rest && !active && <BreakBadge />}
       <span className="plate">
         <b style={{ background: cssAt(m.gate) }}>{m.me ? "You" : m.name.split(" ")[0]}</b>
-        <span className={`st ${status.kind}`}>{m.rest ? "In the lounge" : active ? <>{status.kind === "break" && "Break · "}<LiveTimer status={status} /></> : m.me ? "Ready" : "Not studying"}</span>
+        <span className={`st ${status.kind}`}>{m.rest && !active ? <RestLeft rest={m.rest} /> : active ? <>{status.kind === "break" && "Break · "}<LiveTimer status={status} /></> : m.me ? "Ready" : "Not studying"}</span>
         {active && <AirportSign reached={status.reached} />}
       </span>
       {edit && <button type="button" className="zone-hit" data-pass-toggle aria-haspopup="dialog" aria-expanded={edit.open} aria-label={status.course ? `Studying ${status.course}. Change the course` : "Choose a course"} title={status.course ? "Change the course" : undefined} onClick={edit.toggle} />}

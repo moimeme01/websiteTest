@@ -1,6 +1,6 @@
 {
   "name": "airport-study-tracker",
-  "version": "4.6.0",
+  "version": "4.6.1",
   "private": true,
   "description": "Track study hours. Each week builds a plane at its gate on your pixel airport island.",
   "scripts": {

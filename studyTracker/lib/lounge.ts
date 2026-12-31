@@ -15,7 +15,7 @@ export function startBreak(me: User, minutes: unknown) {
   if (!(min >= 1 && min <= BREAK_MAX_MIN)) throw new HttpError(`A break takes 1 to ${BREAK_MAX_MIN} minutes.`);
   if (db().prepare("SELECT 1 FROM sessions WHERE user_id = ? AND end_at IS NULL").get(me.id)) throw new HttpError("Your session is still running. Stop it first.", 409);
   const now = Date.now();
-  if (!inZone(me.id) || !db().prepare("UPDATE zone SET break_from = ?, break_until = ?, break_told = 0 WHERE user_id = ? AND arrived = 1 AND owner IS NULL").run(now, now + min * 60_000, me.id).changes) throw new HttpError("Your plane is not at the friends' zone any more.", 409);
+  if (!inZone(me.id) || !db().prepare("UPDATE zone SET break_from = ?, break_until = ?, break_told = 0, stopped_at = NULL, asked_at = NULL WHERE user_id = ? AND arrived = 1 AND owner IS NULL").run(now, now + min * 60_000, me.id).changes) throw new HttpError("Your plane is not at the friends' zone any more.", 409);
 }
 
 /** Some minutes more, also after the end. */

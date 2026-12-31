@@ -11,7 +11,7 @@
  * who is on it. `island` is its number, or null for the friends' zone.
  */
 import { db, getAppSettings, visibleUser } from "./db";
-import { BREAK_GRACE_MS } from "@/config/lounge";
+import { BREAK_GRACE_MS, UNSAVED_MS, WHERE_LATE_MS, WHERE_MS } from "@/config/lounge";
 import { HttpError, userById, type User } from "./auth";
 import { currentSession, durationMs } from "./data";
 import { addGuest, guestCame, islandsFor, makeIsland, maySee } from "./private-islands";
@@ -51,7 +51,7 @@ export type ZoneState = {
   myGate: number;
 };
 
-type Row = { user_id: number; gate: number; since: number; until: number; arrived: number; session_id: number | null; owner: number | null; island: number | null; /** When it asked to land, and when it was allowed to. */ approach: number | null; cleared: number | null; break_from: number | null; break_until: number | null };
+type Row = { user_id: number; gate: number; since: number; until: number; arrived: number; session_id: number | null; owner: number | null; island: number | null; /** When it asked to land, and when it was allowed to. */ approach: number | null; cleared: number | null; break_from: number | null; break_until: number | null; /** The session ended, and since when the app asks where to go now. */ stopped_at: number | null; asked_at: number | null };
 
 /** How long a plane stays after its page was closed without a running session. */
 const STAY_MS = 90_000;
@@ -78,11 +78,31 @@ function present(): Row[] {
   db()
     .prepare("DELETE FROM zone WHERE until < ? AND break_until IS NULL AND (session_id IS NULL OR NOT EXISTS (SELECT 1 FROM sessions s WHERE s.id = zone.session_id AND s.end_at IS NULL))")
     .run(now);
+  sendHome(now);
   // Nobody left on a private island: it is gone, with its guests and invitations. (Example friends do not keep it.)
   db().prepare("DELETE FROM islands WHERE NOT EXISTS (SELECT 1 FROM zone z WHERE z.island = islands.id AND z.owner IS NULL)").run();
   const rows = db().prepare(`SELECT z.* FROM zone z JOIN users u ON u.id = z.user_id WHERE u.disabled = 0 AND ${visibleUser()} ORDER BY z.since, z.user_id`).all() as Row[];
   landDemo(rows);
   return rows;
+}
+
+/** Nobody stays at a gate after a session: the lounge, a new session, or home after two minutes. Who has just landed may stay. */
+function sendHome(now: number) {
+  const running = "EXISTS (SELECT 1 FROM sessions s WHERE s.user_id = zone.user_id AND s.end_at IS NULL)";
+  const unsaved = "EXISTS (SELECT 1 FROM sessions s WHERE s.user_id = zone.user_id AND s.end_at IS NOT NULL AND s.needs_details = 1)";
+  // Started on another page than the one of the zone.
+  db().prepare(`UPDATE zone SET session_id = (SELECT MAX(s.id) FROM sessions s WHERE s.user_id = zone.user_id AND s.end_at IS NULL) WHERE session_id IS NULL AND arrived = 1 AND owner IS NULL AND ${running}`).run();
+  db().prepare(`UPDATE zone SET stopped_at = NULL, asked_at = NULL WHERE stopped_at IS NOT NULL AND (break_until IS NOT NULL OR ${running})`).run();
+  db().prepare(`UPDATE zone SET stopped_at = ? WHERE stopped_at IS NULL AND session_id IS NOT NULL AND break_until IS NULL AND owner IS NULL AND NOT ${running}`).run(now);
+  // The question comes when the session is saved or thrown away.
+  db().prepare(`UPDATE zone SET asked_at = ? WHERE stopped_at IS NOT NULL AND asked_at IS NULL AND NOT ${unsaved}`).run(now);
+  const gone = db().prepare("SELECT user_id id FROM zone WHERE asked_at < ? OR (asked_at IS NULL AND stopped_at < ?)").all(now - WHERE_MS - WHERE_LATE_MS, now - UNSAVED_MS) as { id: number }[];
+  for (const { id } of gone) leaveZone(id);
+}
+/** The app asks me where to go now: until when. Null: no question. */
+export function askedWhere(uid: number): Rest | null {
+  const at = present().find((r) => r.user_id === uid)?.asked_at;
+  return at ? { min: WHERE_MS / 60_000, until: at + WHERE_MS, left: at + WHERE_MS - Date.now() } : null;
 }
 
 /** Those who wait in the sky, the first to land first. */

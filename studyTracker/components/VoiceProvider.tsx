@@ -39,9 +39,11 @@ const FRESH_MS = 10 * 60_000;
 const K_DONE = "airport.voice.done.";
 
 /**
- * Voice messages on every page, while my plane is at the friends' zone. With
- * "play" on in Settings they play one after the other: the start sound, the
- * message, the end sound. Otherwise a silent question asks if I want to hear it.
+ * Voice messages on every page, while my plane is on an island. At the gates of
+ * the friends' zone they wait silently in the radio until I press play. On a
+ * private island and in the lounge, with "play" on in Settings, they play one
+ * after the other: the start sound, the message, the end sound. With "play" off
+ * a silent question asks if I want to hear it.
  */
 export default function VoiceProvider({ user, send, hear, children }: { user: string; send: boolean; hear: boolean; children: React.ReactNode }) {
   const social = useSocial();
@@ -207,7 +209,7 @@ export default function VoiceProvider({ user, send, hear, children }: { user: st
       }
       for (const v of next) {
         if (v.id <= done.current || v.mine) continue;
-        if (mark(v.id) || Date.now() - v.at > FRESH_MS) continue;
+        if (mark(v.id) || v.quiet || Date.now() - v.at > FRESH_MS) continue;
         if (!hears.current) setAsking({ v, blocked: false });
         else {
           queue.current.push(v);

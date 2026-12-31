@@ -140,13 +140,15 @@ were in the lounge at that moment, during that break. People in the lounge do no
 **Voice messages** are off until a user switches them on in **Settings → Session**; sending and hearing are two choices. The
 browser records (20 seconds at most), makes it sound like a radio (`lib/radio-voice.ts`) and sends it to this server only.
 `lib/voice.ts` keeps it in `data/voice/` and gives it only to the people who were at the zone when it was sent. After 24
-hours it can't be played any more, and the server erases it within a minute (or at its next start). Somebody who does not
-want to hear them gets a silent question instead. The lengths, volumes and the start sound are in `config/voice.ts` and
+hours it can't be played any more, and the server erases it within a minute (or at its next start). At the gates of the
+friends' zone a message never plays by itself: it waits in the radio. On a private island and in the lounge it plays when it
+arrives, or a silent question comes first (the choice in Settings). The lengths, volumes and the start sound are in `config/voice.ts` and
 `public/sounds/`. Browsers only give the microphone to a page on HTTPS or on `localhost`.
 
-**The lounge** (`lib/lounge.ts`, `lib/lounge-scene.ts`, times in `config/lounge.ts`): after **Stop & save** at the zone, the app asks
-where to go, the lounge or home. In the lounge you choose the length of your break, and the departure board shows everybody's
-countdown. Your plane waits at its gate, with the page open or closed. At the end there is a sound and a question on every page.
+**The lounge** (`lib/lounge.ts`, `lib/lounge-scene.ts`, times in `config/lounge.ts`): after **Stop & save** on an island, the app asks
+where to go, the lounge or home. Without an answer the plane flies home after 2 minutes, also when the page is closed (`sendHome` in
+`lib/friends-zone.ts`). A paused session keeps its gate. In the lounge you choose the length of your break, and the departure board shows everybody's
+countdown. Your plane waits at its gate, with the page open or closed, and a round badge with a cup and the time left stands over it. At the end there is a sound and a question on every page.
 Whoever does not answer within 5 minutes flies home.
 
 The buttons at the right zoom on the island (`components/ZoneCanvas.tsx`); pinch, Ctrl or ⌘ + wheel, and drag work too.
