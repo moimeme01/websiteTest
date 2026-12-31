@@ -55,6 +55,42 @@ const one = (name: string) => [{ name }];
 
 export const VERSIONS: Version[] = [
   {
+    version: "4.5",
+    previous: "4.4",
+    title: "Postcards, and a lounge of its own",
+    features: [
+      {
+        title: "Invite friends who are not here yet",
+        tab: "Postcard",
+        text: "Write a few words on a postcard and share it by message or mail. It holds your link and the invite code, and the link opens the sign-up form with the code filled in. You find it in Invite friends at the friends' zone, and on the Friends page.",
+        examples: [
+          { name: "postcard", label: "The postcard" },
+          { name: "list", label: "In Invite friends" },
+        ],
+        missing: "You had to ask the admin for the code and write the message yourself.",
+        href: { label: "Invite a friend", to: "/world" },
+      },
+      {
+        title: "The lounge has its own radio",
+        tab: "Lounge radio",
+        text: "What you write or say in the lounge stays among the people on a break, and you don't hear the gates. When you leave the lounge, its messages are gone for you, and a new break starts with an empty radio.",
+        examples: [
+          { name: "lounge", label: "In the lounge" },
+          { name: "gates", label: "At the gates" },
+        ],
+        missing: "Everybody at the friends' zone got the messages of the lounge.",
+        href: { label: "Go to the friends' zone", to: "/world" },
+      },
+      {
+        title: "Forgot your password?",
+        tab: "Password",
+        text: "Ask for a code on the login page. The person who runs the site checks that it is really you, then the code arrives by email. It works once, for 24 hours, and you choose a new password with it.",
+        examples: one("forgot"),
+        missing: "You had to find the admin yourself.",
+      },
+    ],
+  },
+  {
     version: "4.4",
     previous: "4.3",
     title: "A lounge for your breaks",

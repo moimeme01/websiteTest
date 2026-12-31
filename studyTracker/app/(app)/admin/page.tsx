@@ -5,6 +5,7 @@ import { adminOverview, adminUsers } from "@/lib/admin";
 import { requireUser } from "@/lib/auth";
 import { getAppSettings } from "@/lib/db";
 import { refreshDemo } from "@/lib/demo";
+import { resetInbox } from "@/lib/resets";
 import { supportInbox } from "@/lib/support";
 import pkg from "@/package.json";
 
@@ -17,7 +18,7 @@ export default async function AdminPage() {
   return (
     <>
       <PageHeader title="Admin" />
-      <AdminView me={user.id} users={adminUsers()} overview={adminOverview()} app={getAppSettings()} version={pkg.version} now={Date.now()} inbox={supportInbox()} />
+      <AdminView me={user.id} users={adminUsers()} overview={adminOverview()} app={getAppSettings()} version={pkg.version} now={Date.now()} inbox={supportInbox()} resets={resetInbox()} />
     </>
   );
 }

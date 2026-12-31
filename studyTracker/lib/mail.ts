@@ -1,5 +1,5 @@
 /**
- * Mail of the Support page. The mailbox is set in the file `mail.env`, next to
+ * Mail of the Support page and of forgotten passwords. The mailbox is set in the file `mail.env`, next to
  * the database (so data/mail.env): git ignores that folder and an update of the
  * app never touches it. See mail.env.example. A variable of the same name in
  * the environment wins. The file is read again for every message, so a change
@@ -42,7 +42,7 @@ export function mailMissing(): string[] {
   return (["SMTP_HOST", "SMTP_USER", "SMTP_PASSWORD"] as const).filter((k) => !c[k]);
 }
 
-export async function sendMail(m: { subject: string; text: string; replyTo?: { name: string; address: string } }) {
+export async function sendMail(m: { /** Somebody else than the mailbox of the site. */ to?: string; subject: string; text: string; html?: string; replyTo?: { name: string; address: string } }) {
   const c = read();
   const missing = mailMissing();
   if (missing.length) throw new Error(`Not set in mail.env: ${missing.join(", ")}`);

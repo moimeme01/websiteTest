@@ -11,6 +11,7 @@ import type { Person, WorldAirport } from "@/lib/social";
 import { Count } from "@/components/Motion";
 import { fmtDuration } from "@/lib/time";
 import Dialog from "@/components/Dialog";
+import Postcard, { useSiteInvite } from "@/components/Postcard";
 import ZonePicture from "@/components/ZonePicture";
 import { nameList } from "@/components/StartChoice";
 import { useNight } from "@/components/useNight";
@@ -25,6 +26,9 @@ export default function WorldView({ airports, requests, username, flyTo, zone, t
   const [sel, setSel] = useState<string | null>(null);
   const [flight, setFlight] = useState<FlightPlan | null>(null);
   const [find, setFind] = useState("");
+  const site = useSiteInvite();
+  /** The postcard for a friend without an account. */
+  const [card, setCard] = useState(false);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [leaving, setLeaving] = useState(false);
   /** The friend I want to visit studies at the zone: join them there? */
@@ -335,6 +339,15 @@ export default function WorldView({ airports, requests, username, flyTo, zone, t
                 {msg.text}
               </p>
             )}
+            {site && (
+              <div className="invite-link">
+                <b>Not on the site yet?</b>
+                <button type="button" className="btn go" onClick={() => setCard(true)}>
+                  Invite with a link
+                </button>
+              </div>
+            )}
+            {card && site && <Postcard invite={site} onClose={() => setCard(false)} />}
           </section>
           {(requests.incoming.length > 0 || requests.outgoing.length > 0) && (
             <section className="card">

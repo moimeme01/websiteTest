@@ -1,23 +1,27 @@
 "use client";
 import { useEffect, useState } from "react";
 import Dialog from "./Dialog";
+import Postcard, { useSiteInvite } from "./Postcard";
 import { api } from "@/lib/client";
 import type { Invitable } from "@/lib/zone-invites";
 import { fmtAgo, fmtClock } from "@/lib/time";
 
 const doing = ({ status: s }: Invitable) => (s.kind === "studying" ? `Studying alone${s.ms === null ? "" : ` · ${fmtClock(s.ms)}`}` : s.kind === "break" ? "On a break" : s.kind === "online" ? "Online" : s.seen ? `Seen ${fmtAgo(new Date(s.seen))}` : "Away");
 
-/** Ask friends to come to the friends' zone. */
+/** Ask friends to come to the friends' zone, or send a postcard to somebody without an account. */
 export default function InviteFriends({ night, onClose }: { night: boolean; onClose: () => void }) {
   const [list, setList] = useState<Invitable[] | null>(null);
   /** Invited in this window. (An example friend takes off at once and leaves the list of the server.) */
   const [done, setDone] = useState<string[]>([]);
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
+  const site = useSiteInvite();
+  const [card, setCard] = useState(false);
   useEffect(() => {
     api<{ friends: Invitable[] }>("/api/zone?friends=1").then((r) => setList(r.friends), (e: Error) => setError(e.message));
   }, []);
   const place = night ? "campfire" : "zone";
+  if (card && site) return <Postcard invite={site} onClose={() => setCard(false)} />;
   return (
     <Dialog label={`Invite friends to the ${place}`} className="invite-friends" onClose={onClose}>
       <div className="between">
@@ -61,6 +65,24 @@ export default function InviteFriends({ night, onClose }: { night: boolean; onCl
             );
           })}
         </ul>
+      )}
+      {site && (
+        <div className="invite-outside">
+          <b>Not on the site yet?</b>
+          <div>
+            {site.code ? (
+              <span>
+                <span className="pass-lbl">Invite code</span>
+                <b>{site.code}</b>
+              </span>
+            ) : (
+              <span>Send them your link.</span>
+            )}
+            <button type="button" className="btn go" onClick={() => setCard(true)}>
+              Share…
+            </button>
+          </div>
+        </div>
       )}
       {error && (
         <p className="error" role="alert">

@@ -7,18 +7,20 @@ import { api } from "@/lib/client";
 import VersionGallery from "./VersionGallery";
 import type { adminOverview, AdminUser } from "@/lib/admin";
 import type { supportInbox } from "@/lib/support";
+import type { resetInbox } from "@/lib/resets";
 import Messages from "./Messages";
+import Resets from "./Resets";
 import type { AppSettings } from "@/lib/db";
 import { Count } from "@/components/Motion";
 import { fmtAgo, fmtDate, fmtDuration, fmtTime, parseDay, fmtShortDate } from "@/lib/time";
 
-type Props = { me: number; users: AdminUser[]; overview: ReturnType<typeof adminOverview>; app: AppSettings; version: string; now: number; inbox: ReturnType<typeof supportInbox> };
+type Props = { me: number; users: AdminUser[]; overview: ReturnType<typeof adminOverview>; app: AppSettings; version: string; now: number; inbox: ReturnType<typeof supportInbox>; resets: ReturnType<typeof resetInbox> };
 
 const TABS = ["Overview", "Messages", "Versions"] as const;
 const LONG_MS = 8 * 3_600_000;
 const SIGNUP: Record<AppSettings["signup"], string> = { open: "Anyone", code: "With an invite code", closed: "Nobody" };
 
-export default function AdminView({ me, users, overview, app, version, now, inbox }: Props) {
+export default function AdminView({ me, users, overview, app, version, now, inbox, resets }: Props) {
   const router = useRouter();
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [signup, setSignup] = useState(app.signup);
@@ -34,6 +36,12 @@ export default function AdminView({ me, users, overview, app, version, now, inbo
     const id = setInterval(() => document.visibilityState === "visible" && router.refresh(), 30_000);
     return () => clearInterval(id);
   }, [router]);
+
+  // The mails about forgotten passwords need the address of the site.
+  useEffect(() => {
+    const url = window.location.origin + BASE_PATH;
+    if (app.siteUrl !== url) api("/api/admin/app", "PUT", { siteUrl: url }).catch(() => {});
+  }, [app.siteUrl]);
 
   // Open a tab from a link such as /admin?tab=Versions.
   useEffect(() => {
@@ -77,11 +85,13 @@ export default function AdminView({ me, users, overview, app, version, now, inbo
     ["Database", `${overview.sizeMb} MB`, `v${version}, up ${fmtDuration(overview.upMs, { zero: "just now" })}`],
   ];
 
+  const waiting = resets.filter((r) => r.state === "open").length;
   const tabs = (
     <div className="tabs" role="tablist" aria-label="Admin sections" style={{ maxWidth: 420, marginBottom: 20 }}>
       {TABS.map((t) => (
         <button key={t} type="button" role="tab" aria-selected={tab === t} onClick={() => setTab(t)}>
           {t}
+          {t === "Messages" && waiting > 0 && ` (${waiting})`}
         </button>
       ))}
     </div>
@@ -104,6 +114,7 @@ export default function AdminView({ me, users, overview, app, version, now, inbo
       <>
         {tabs}
         {notice}
+        <Resets list={resets} mailReady={!inbox.missing.length} />
         <Messages inbox={inbox} run={run} />
       </>
     );

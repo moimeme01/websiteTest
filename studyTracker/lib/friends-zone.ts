@@ -189,6 +189,16 @@ export function myRest(uid: number): Rest | null {
   return r ? restOf(r) : null;
 }
 
+/** On a break in the lounge: since when. Null: not in the lounge. */
+export const loungeSince = (uid: number, rows = present()): number | null => {
+  const r = rows.find((x) => x.user_id === uid);
+  return r?.break_until ? (r.break_from ?? 0) : null;
+};
+/** Who hears what is said in the lounge (true) or at the gates (false). Example friends are not among them. */
+export const listeners = (rows: Row[], lounge: boolean) => rows.filter((r) => !r.owner && !!r.break_until === lounge);
+/** Example friends at their gate or in the lounge. */
+export const demosIn = (rows: Row[], lounge: boolean) => rows.filter((r) => r.owner && r.arrived && !!restOf(r) === lounge);
+
 export const inZone = (uid: number) => present().some((r) => r.user_id === uid);
 
 /** The app is open on another page: my plane waits at its gate. */

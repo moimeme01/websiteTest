@@ -39,7 +39,7 @@ export async function hashPassword(pw: string) {
   const salt = randomBytes(16);
   return `scrypt$${salt.toString("hex")}$${(await scrypt(pw, salt)).toString("hex")}`;
 }
-async function checkPassword(pw: string, stored: string) {
+export async function checkPassword(pw: string, stored: string) {
   const [kind, salt, key] = stored.split("$");
   // Unknown account: do the same work, so the answer takes as long.
   if (kind !== "scrypt" || !salt || !key) {
@@ -63,6 +63,12 @@ declare global {
 }
 const tries = (): Map<string, number[]> => (globalThis.__airportTries ??= new Map());
 const recent = (key: string) => (tries().get(key) ?? []).filter((t) => t > Date.now() - TRIES_WINDOW_MS);
+/** At most `max` of these in the window of TRIES_WINDOW_MS, for one network address. */
+export async function limitPerAddress(kind: string, max = MAX_TRIES) {
+  const key = `${kind}|${await clientIp()}`;
+  if (recent(key).length >= max) throw new HttpError("Too many tries. Wait 15 minutes and try again.", 429);
+  addTry([key]);
+}
 function assertTries(keys: string[]) {
   if (keys.some((k) => recent(k).length >= MAX_TRIES)) throw new HttpError("Too many tries. Wait 15 minutes and try again.", 429);
 }
@@ -167,6 +173,8 @@ export async function verifyOwnPassword(user: User, password: unknown) {
 export async function setPassword(userId: number, password: string, temporary = false) {
   const hash = await hashPassword(password);
   db().prepare("UPDATE users SET pass_hash = ?, must_change = ? WHERE id = ?").run(hash, temporary ? 1 : 0, userId);
+  // A code for a forgotten password is of no use any more.
+  db().prepare("UPDATE resets SET state = 'used', code_hash = '' WHERE user_id = ? AND state = 'approved'").run(userId);
 }
 
 /* ---------- Logins (tokens) ---------- */
@@ -176,7 +184,7 @@ async function clientIp() {
   return (h.get("x-forwarded-for")?.split(",")[0] ?? h.get("x-real-ip") ?? "local").trim();
 }
 
-function deviceName(ua: string) {
+export function deviceName(ua: string) {
   const os = /iPhone|iPad/.test(ua) ? "iPhone or iPad" : /Android/.test(ua) ? "Android" : /Mac OS/.test(ua) ? "Mac" : /Windows/.test(ua) ? "Windows" : /Linux/.test(ua) ? "Linux" : "Unknown device";
   const br = /Edg\//.test(ua) ? "Edge" : /Firefox\//.test(ua) ? "Firefox" : /Chrome\//.test(ua) ? "Chrome" : /Safari\//.test(ua) ? "Safari" : "browser";
   return `${br} on ${os}`;

@@ -3,7 +3,8 @@
  *
  * The sound never leaves this server: it arrives already filtered from the
  * browser of the sender, is kept as a file in data/voice/, and is only given to
- * the people who were at the zone when it was sent. After one day the file and
+ * the people who were at the zone when it was sent. A message of the lounge is
+ * only for the people in the lounge, and only during that break. After one day the file and
  * its line in the database are erased.
  */
 import fs from "node:fs";
@@ -11,7 +12,7 @@ import path from "node:path";
 import { DB_PATH, db, visibleUser } from "./db";
 import { HttpError, type User } from "./auth";
 import { getSettings } from "./data";
-import { zoneGroup } from "./friends-zone";
+import { listeners, loungeSince, zoneGroup } from "./friends-zone";
 import { VOICE_KEEP_MS, VOICE_MAX_S, VOICE_RATE } from "@/config/voice";
 
 export type VoiceMessage = { id: number; username: string; name: string; mine: boolean; /** Their gate at that time: it gives the colour. */ gate: number; /** Length of the message. */ ms: number; /** Loudness from start to end, each 0–9. */ peaks: string; at: number };
@@ -21,11 +22,17 @@ const fileOf = (id: number) => path.join(DIR, `${id}.wav`);
 const PEAKS = 44;
 const HEAD = 44;
 
-/** Everything I may still play: what was sent while I was at the zone, less than a day ago. */
+/** What I may play where I am now: the messages of the lounge from this break, or those of the gates (SQL on `voice_messages v`). */
+function here(uid: number) {
+  const since = loungeSince(uid);
+  return since === null ? "v.lounge = 0" : `v.lounge = 1 AND v.at >= ${Math.round(since)}`;
+}
+
+/** Everything I may still play: what was sent while I was there, less than a day ago. */
 export function voicesFor(uid: number): VoiceMessage[] {
   return (
     db()
-      .prepare(`SELECT v.id, v.from_id, v.gate, v.ms, v.peaks, v.at, u.username, u.name FROM voice_messages v JOIN voice_heard h ON h.voice_id = v.id AND h.user_id = ? JOIN users u ON u.id = v.from_id WHERE v.at > ? AND ${visibleUser()} ORDER BY v.id DESC LIMIT 60`)
+      .prepare(`SELECT v.id, v.from_id, v.gate, v.ms, v.peaks, v.at, u.username, u.name FROM voice_messages v JOIN voice_heard h ON h.voice_id = v.id AND h.user_id = ? JOIN users u ON u.id = v.from_id WHERE v.at > ? AND ${here(uid)} AND ${visibleUser()} ORDER BY v.id DESC LIMIT 60`)
       .all(uid, Date.now() - VOICE_KEEP_MS) as { id: number; from_id: number; gate: number; ms: number; peaks: string; at: number; username: string; name: string }[]
   )
     .reverse()
@@ -65,13 +72,14 @@ export function sendVoice(me: User, wav: Buffer) {
   const now = Date.now();
   const { rows, gate } = zoneGroup(me.id);
   if (!rows.some((r) => r.user_id === me.id && r.arrived)) throw new HttpError("Your plane is not at the friends' zone.", 409);
+  const lounge = loungeSince(me.id, rows) !== null;
   if ((db().prepare("SELECT COUNT(*) n FROM voice_messages WHERE from_id = ? AND at > ?").get(me.id, now - 60_000) as { n: number }).n >= 10) throw new HttpError("Slow down a little.", 429);
   fs.mkdirSync(DIR, { recursive: true, mode: 0o700 });
   // The line is only kept when the file is written.
   db()
     .transaction(() => {
-      const id = Number(db().prepare("INSERT INTO voice_messages (from_id, gate, ms, peaks, at) VALUES (?, ?, ?, ?, ?)").run(me.id, gate.get(me.id)!, ms, peaksOf(data), now).lastInsertRowid);
-      for (const r of rows) if (!r.owner) db().prepare("INSERT INTO voice_heard (voice_id, user_id) VALUES (?, ?)").run(id, r.user_id);
+      const id = Number(db().prepare("INSERT INTO voice_messages (from_id, gate, ms, peaks, at, lounge) VALUES (?, ?, ?, ?, ?, ?)").run(me.id, gate.get(me.id)!, ms, peaksOf(data), now, lounge ? 1 : 0).lastInsertRowid);
+      for (const r of listeners(rows, lounge)) db().prepare("INSERT INTO voice_heard (voice_id, user_id) VALUES (?, ?)").run(id, r.user_id);
       fs.writeFileSync(fileOf(id), wav, { mode: 0o600 });
     })
     .immediate();
@@ -79,7 +87,7 @@ export function sendVoice(me: User, wav: Buffer) {
 
 /** The sound of a message, only for the people who were there. */
 export function voiceSound(uid: number, id: number): Buffer {
-  const row = db().prepare("SELECT 1 FROM voice_messages v JOIN voice_heard h ON h.voice_id = v.id WHERE v.id = ? AND h.user_id = ? AND v.at > ?").get(id, uid, Date.now() - VOICE_KEEP_MS);
+  const row = db().prepare(`SELECT 1 FROM voice_messages v JOIN voice_heard h ON h.voice_id = v.id WHERE v.id = ? AND h.user_id = ? AND v.at > ? AND ${here(uid)}`).get(id, uid, Date.now() - VOICE_KEEP_MS);
   try {
     if (row) return fs.readFileSync(fileOf(id));
   } catch {

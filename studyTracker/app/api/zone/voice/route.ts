@@ -4,7 +4,7 @@ import { ok, withUser } from "@/lib/api";
 
 export const dynamic = "force-dynamic";
 
-/** Send a voice message to everybody at the zone. The body is the WAV file made by lib/radio-voice.ts. */
+/** Send a voice message to everybody at the zone, or in the lounge when I am in it. The body is the WAV file made by lib/radio-voice.ts. */
 export async function POST(req: Request) {
   return withUser(req, async (user) => {
     const tooLong = () => new HttpError("This recording is too long.", 413);

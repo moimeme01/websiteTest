@@ -55,6 +55,8 @@ export default function VoiceProvider({ user, send, hear, children }: { user: st
   const start = useRef<Promise<AudioBuffer | null> | null>(null);
   const queue = useRef<VoiceMessage[]>([]);
   const stop = useRef<(() => void) | null>(null);
+  /** The message that plays. */
+  const now = useRef<number | null>(null);
   const quiet = useRef(false);
   /** Messages up to this number were played or asked about. Null: nothing came from the server yet. */
   const done = useRef<number | null>(null);
@@ -104,6 +106,7 @@ export default function VoiceProvider({ user, send, hear, children }: { user: st
         out.disconnect();
         finish();
       };
+      now.current = v.id;
       setPlaying({ id: v.id, username: v.username, part: 0 });
       let timer = 0;
       try {
@@ -142,6 +145,7 @@ export default function VoiceProvider({ user, send, hear, children }: { user: st
         clearInterval(timer);
         out.disconnect();
         stop.current = null;
+        now.current = null;
         setPlaying(null);
       }
       return true;
@@ -190,6 +194,11 @@ export default function VoiceProvider({ user, send, hear, children }: { user: st
   const take = useCallback(
     (next: VoiceMessage[]) => {
       setList((old) => (JSON.stringify(old) === JSON.stringify(next) ? old : next));
+      // Out of the lounge, or into it: the messages of the other place are no longer for me.
+      const has = (id: number) => next.some((v) => v.id === id);
+      queue.current = queue.current.filter((v) => has(v.id));
+      setAsking((a) => (a && !has(a.v.id) ? null : a));
+      if (now.current !== null && !has(now.current)) stop.current?.();
       const newest = next[next.length - 1]?.id ?? 0;
       // What was there when the page opened waits in the radio.
       if (done.current === null) {

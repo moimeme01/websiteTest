@@ -12,7 +12,7 @@ import pkg from "@/package.json";
 export type SupportMessage = { id: number; username: string; name: string; kind: SupportKind; email: string; text: string; device: string; at: number; sent_at: number | null; error: string };
 
 const MAX_PER_HOUR = 5;
-const EMAIL = /^[^\s@<>",;:()\\]+@[^\s@<>",;:()\\]+\.[^\s@<>",;:()\\]{2,}$/;
+export const EMAIL = /^[^\s@<>",;:()\\]+@[^\s@<>",;:()\\]+\.[^\s@<>",;:()\\]{2,}$/;
 
 /** The address this person used last time. */
 export const lastEmail = (uid: number) => (db().prepare("SELECT email FROM support WHERE user_id = ? AND email <> '' ORDER BY id DESC LIMIT 1").get(uid) as { email: string } | undefined)?.email ?? "";

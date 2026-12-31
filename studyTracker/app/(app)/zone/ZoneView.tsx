@@ -138,8 +138,15 @@ export default function ZoneView({ me, first, landed, start }: { me: WorldAirpor
     if (window.innerWidth < 900 || window.innerHeight < 620) setRadio(false);
   }, []);
 
+  /** Whose radio the chat is: of the lounge or of the gates. */
+  const room = useRef<boolean | null>(null);
   const take = useCallback((c: ZoneChat) => {
     takeVoices(c.voices);
+    // The lounge and the gates each have their own radio: start again with an empty screen.
+    if (room.current !== c.lounge) {
+      room.current = c.lounge;
+      setChat([]);
+    }
     setTalking((old) => (old.join() === c.talking.join() ? old : c.talking));
     if (c.messages.length) setChat((old) => (c.messages[c.messages.length - 1].id === old[old.length - 1]?.id ? old : [...old.filter((o) => !c.messages.some((m) => m.id === o.id)), ...c.messages].sort((a, b) => a.at - b.at || a.id - b.id).slice(-80)));
   }, [takeVoices]);
@@ -376,14 +383,16 @@ export default function ZoneView({ me, first, landed, start }: { me: WorldAirpor
       <div className="zone-radio">
         {radio ? (
           <TowerRadio
-            label="Chat of the friends' zone"
-            channel="118.4 MHz"
+            key={rest ? "lounge" : "gates"}
+            title={rest ? "Lounge radio" : undefined}
+            label={rest ? "Chat of the lounge" : "Chat of the friends' zone"}
+            channel={rest ? "121.7 MHz" : "118.4 MHz"}
             lines={lines}
             ask={voice.question}
             mic={voice.send ? <VoiceButton onError={setChatError} onTalk={setLevels} /> : undefined}
-            note={voice.send || voice.list.length > 0 ? "Voice messages are erased after 24 hours." : undefined}
+            note={[rest ? "Only people in the lounge hear you." : resting(state).length ? "People in the lounge do not hear you." : "", voice.send || voice.list.length > 0 ? "Voice messages are erased after 24 hours." : ""].filter(Boolean).join(" ") || undefined}
             talking={talker ? { name: talker.name.split(" ")[0], color: cssAt(talker.gate) } : null}
-            empty="Everybody at the zone hears you here. Say hello!"
+            empty={rest ? "This radio stays in the lounge. Say hello!" : "Everybody at the gates hears you here. Say hello!"}
             error={chatError}
             placeholder="Write a message"
             send={say}

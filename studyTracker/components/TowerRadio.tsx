@@ -6,7 +6,7 @@ import { Wave } from "./VoiceProvider";
 export type RadioLine = { id: number | string; name: string; /** The colour of this person, the same as over their plane. */ color: string; text: string; at: number; /** A voice message instead of text. */ voice?: { peaks: string; sec: number; playing: boolean; /** How much of it was played, 0–1. */ part: number; toggle: () => void } };
 
 /** The chat of planes that stand near each other, as the radio of the tower. */
-export default function TowerRadio({ label, channel, lines, talking, empty, note, ask, mic, error, placeholder, send, onClose }: { /** A question under the screen. */ ask?: ReactNode; /** The button to send a voice message. */ mic?: ReactNode; label: string; channel: string; lines: RadioLine[]; /** Somebody writes now. */ talking: { name: string; color: string } | null; empty: string; note?: ReactNode; error?: string; placeholder: string; send: (t: string) => Promise<boolean>; /** Shows a button to fold it away. */ onClose?: () => void }) {
+export default function TowerRadio({ title = "Tower radio", label, channel, lines, talking, empty, note, ask, mic, error, placeholder, send, onClose }: { /** A question under the screen. */ ask?: ReactNode; /** The button to send a voice message. */ mic?: ReactNode; title?: string; label: string; channel: string; lines: RadioLine[]; /** Somebody writes now. */ talking: { name: string; color: string } | null; empty: string; note?: ReactNode; error?: string; placeholder: string; send: (t: string) => Promise<boolean>; /** Shows a button to fold it away. */ onClose?: () => void }) {
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
   /** Talk was pressed with nothing written: the hint calls for attention. Counts the presses. */
@@ -19,9 +19,9 @@ export default function TowerRadio({ label, channel, lines, talking, empty, note
     list.current?.scrollTo({ top: list.current.scrollHeight });
   }, [last, talking?.name]);
   return (
-    <section className="radio" aria-label={label}>
+    <section className={`radio${title === "Tower radio" ? "" : " lounge"}`} aria-label={label}>
       <div className="between">
-        <h2>Tower radio</h2>
+        <h2>{title}</h2>
         <span className="radio-channel">{channel}</span>
         {onClose && (
           <button type="button" className="radio-fold" aria-label="Hide the radio" onClick={onClose}>

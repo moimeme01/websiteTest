@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { BASE_PATH } from "@/config/base-path";
 import { api } from "@/lib/client";
 import { MIN_PASSWORD } from "@/config/accounts";
-import PlaneThumb from "@/components/PlaneThumb";
+import AuthSky from "./AuthSky";
 
 type Props = {
   mode: "login" | "register";
@@ -13,15 +13,17 @@ type Props = {
   oldSessions?: number;
   needCode?: boolean;
   closed?: boolean;
+  /** Invite code from the link of a friend. */
+  invite?: string;
+  /** Where to go after the login. */
+  next?: string;
 };
 
-const FLEET = ["cub", "a380", "m-eagle"];
-
-export default function AuthForm({ mode, first, oldSessions = 0, needCode, closed }: Props) {
+export default function AuthForm({ mode, first, oldSessions = 0, needCode, closed, invite = "", next }: Props) {
   const [username, setUsername] = useState("");
   const [name, setName] = useState("");
   const [password, setPassword] = useState("");
-  const [code, setCode] = useState("");
+  const [code, setCode] = useState(invite);
   const [remember, setRemember] = useState(true);
   const [show, setShow] = useState(false);
   const [error, setError] = useState("");
@@ -54,7 +56,7 @@ export default function AuthForm({ mode, first, oldSessions = 0, needCode, close
       await api(`/api/auth/${mode}`, "POST", isNew ? { username, name, password, code, remember } : { username, password, remember });
       // A running session is still in the database: go straight back to it.
       const timer = await api<{ state: string }>("/api/timer").catch(() => ({ state: "idle" }));
-      window.location.assign(BASE_PATH + (timer.state === "running" || timer.state === "paused" ? "/focus" : "/"));
+      window.location.assign(BASE_PATH + (next ?? (timer.state === "running" || timer.state === "paused" ? "/focus" : "/")));
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not connect");
       setBusy(false);
@@ -63,16 +65,7 @@ export default function AuthForm({ mode, first, oldSessions = 0, needCode, close
 
   return (
     <main className="auth">
-      <div className="auth-sky" aria-hidden="true">
-        <span className="cloud c1" />
-        <span className="cloud c2" />
-        <span className="cloud c3" />
-        {FLEET.map((m, i) => (
-          <div key={m} className={`auth-plane p${i + 1}`}>
-            <PlaneThumb model={m} seed={`auth${i}`} alt="" />
-          </div>
-        ))}
-      </div>
+      <AuthSky />
       <form className="auth-card" onSubmit={submit}>
         <div className="lbl auth-kicker">Airport · study tracker</div>
         <h1>{isNew ? (first ? "Open your airport" : "Create your account") : "Welcome back"}</h1>
@@ -145,7 +138,7 @@ export default function AuthForm({ mode, first, oldSessions = 0, needCode, close
               </>
             ) : (
               <>
-                New here? <Link href="/register">Create an account</Link>. Forgot your password? The admin can give you a new one.
+                New here? <Link href="/register">Create an account</Link>. <Link href="/forgot">Forgot your password?</Link>
               </>
             )}
           </p>

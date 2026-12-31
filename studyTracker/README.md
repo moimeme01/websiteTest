@@ -77,8 +77,19 @@ closes, the computer restarts or you log out. Start, pause and stop also work wi
 browser with their real time and sent when the connection is back. If the app was closed for more than 10 minutes
 during a session, it asks whether you were still studying, so forgotten timers don't add hours.
 
-**Forgot a password?** The admin makes a temporary one on the Admin page. If you are the admin, run this in the
-app folder:
+**Forgot a password?** (`lib/resets.ts`) **Forgot your password?** on the login page asks for a username and an email address:
+
+1. The admin gets a mail in the mailbox of the Support page. Its button opens **Admin → Messages**.
+2. The page compares the request with what the app knows: the device, the address, earlier requests and wrong passwords.
+   That is only a help. Anyone can type a username, so ask the person yourself, by phone or in a chat you already have.
+3. **Approve** mails the code to the address in the request, and shows it once so that you can also send it yourself. It works
+   once, for 24 hours (`RESET_CODE_MS` in `config/accounts.ts`), and stops after 10 wrong tries. The old password works until then.
+
+A request without an answer ends after 3 days. Whoever asks never learns if the account exists. The links in these mails use
+the address of the site from the last time an admin opened the Admin page, so open it once after you put the site online.
+**Reset password** in the list of accounts still makes a temporary password by hand.
+
+If you are the admin and forgot your own, run this in the app folder:
 
 ```bash
 npm run reset-password -- your-username
@@ -123,6 +134,9 @@ Everybody at the zone, or on the way to it, hears the **tower radio** (`lib/zone
 reaches the people who are there at that moment. Each gate has its own colour (`lib/people-colors.ts`), used on the radio,
 over the plane, on the rug and in the fire.
 
+The lounge has its own radio, for text and voice. The server marks what is said there and only gives it to the people who
+were in the lounge at that moment, during that break. People in the lounge do not get the messages of the gates either.
+
 **Voice messages** are off until a user switches them on in **Settings → Session**; sending and hearing are two choices. The
 browser records (20 seconds at most), makes it sound like a radio (`lib/radio-voice.ts`) and sends it to this server only.
 `lib/voice.ts` keeps it in `data/voice/` and gives it only to the people who were at the zone when it was sent. After 24
@@ -140,6 +154,10 @@ The buttons at the right zoom on the island (`components/ZoneCanvas.tsx`); pinch
 **Fly to friends** in the hangar and **Fly to hangar** at the zone change place during a session. The timer keeps running.
 
 **Invitations** (`lib/zone-invites.ts`): **+ Invite friends** at the zone sends a boarding pass to a friend, on every page they open.
+For somebody without an account, **Share…** in the same window (and **Invite with a link** on the Friends page) opens a
+postcard (`components/Postcard.tsx`) with your words, the link and the invite code of the Admin page. Everybody with an account
+can share that code; change it on the Admin page and the old one stops working. When nobody can create an account, the
+postcard is hidden. The share menu needs https.
 
 Who is there and at which gate is decided
 in `lib/friends-zone.ts`. On the Admin page you can send three example friends to the zone to try it alone.
@@ -424,6 +442,7 @@ lib/flight-film.ts   the look of the flight: the tilted plane, its shadow and th
 lib/friends-zone.ts  who shares the friends' zone, at which gate, and who lands first
 lib/zone-chat.ts     the tower radio of the zone (people-colors.ts: one colour per person)
 lib/voice.ts         voice messages: who may hear them, and erasing them (radio-voice.ts: the radio sound, in the browser; public/voice-recorder.js: reads the microphone)
+lib/resets.ts        forgotten passwords: the request, the checks and the code
 lib/lounge.ts        breaks in the lounge (lounge-scene.ts: its picture)
 lib/push.ts          alerts with the app closed (alerts.ts: the browser side)
 lib/widget-key.ts    the timer page in Safari for the app of the Home Screen
@@ -433,7 +452,7 @@ lib/zone-center.ts   the pavilions and the campfire, which grow with the people
 lib/zone.ts          the island of the zone (zone-scene.ts: its pictures, zone-traffic.ts: one plane at a time)
 lib/sun.ts           sunset and sunrise where the user is
 lib/holiday.ts       holiday periods (holiday-scene.ts: the snow and the lagoon)
-lib/mail.ts          sends the mail of the Support page
+lib/mail.ts          sends the mail of the Support page and of forgotten passwords
 lib/hangar.ts        the animated hangar scene of focus mode
 lib/roof-panel.ts    the panel with the course and activity on the terminal roof
 lib/job.ts           the course and activity of a running session

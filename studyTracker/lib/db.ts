@@ -180,6 +180,21 @@ function migrate(db: Database.Database) {
         PRIMARY KEY (user_id, voice_id)
       ) WITHOUT ROWID;
       CREATE INDEX IF NOT EXISTS idx_voice_heard_voice ON voice_heard(voice_id);
+      CREATE TABLE IF NOT EXISTS resets (           -- forgotten passwords, see lib/resets.ts
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        email TEXT NOT NULL,
+        note TEXT NOT NULL DEFAULT '',
+        device TEXT NOT NULL DEFAULT '',
+        at INTEGER NOT NULL,
+        state TEXT NOT NULL DEFAULT 'open', -- 'open', 'refused', 'approved' (the code works) or 'used'
+        code_hash TEXT NOT NULL DEFAULT '', -- the code itself is only in the mail
+        code_until INTEGER,
+        tries INTEGER NOT NULL DEFAULT 0,
+        mailed INTEGER NOT NULL DEFAULT 0,  -- the last mail (to the admin, or the code) left
+        error TEXT NOT NULL DEFAULT ''      -- why it did not
+      );
+      CREATE INDEX IF NOT EXISTS idx_resets_user ON resets(user_id);
       CREATE TABLE IF NOT EXISTS app_settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS events (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -205,6 +220,9 @@ function migrate(db: Database.Database) {
 
     // A break in the lounge, see lib/lounge.ts.
     if (!hasColumn(db, "zone", "break_until")) db.exec("ALTER TABLE zone ADD COLUMN break_from INTEGER; ALTER TABLE zone ADD COLUMN break_until INTEGER; ALTER TABLE zone ADD COLUMN break_told INTEGER NOT NULL DEFAULT 0");
+
+    // Said in the lounge: only for the people in it.
+    for (const t of ["zone_messages", "voice_messages"]) if (!hasColumn(db, t, "lounge")) db.exec(`ALTER TABLE ${t} ADD COLUMN lounge INTEGER NOT NULL DEFAULT 0`);
 
     // Every account has its own island: a shape (config/islands.ts) and a seed for its coast.
     if (!hasColumn(db, "users", "island_shape")) db.exec("ALTER TABLE users ADD COLUMN island_shape INTEGER; ALTER TABLE users ADD COLUMN island_seed INTEGER");
@@ -249,10 +267,12 @@ export type AppSettings = {
   announcement: string;
   /** The example (AI) friends are hidden everywhere. Their data stays in the database. */
   hideExamples: boolean;
+  /** Address of the site, for the links in mails. The Admin page fills it in when an admin opens it. */
+  siteUrl: string;
 };
 
 export function getAppSettings(): AppSettings {
-  const out: Record<string, unknown> = { signup: "open", inviteCode: "", announcement: "", hideExamples: false };
+  const out: Record<string, unknown> = { signup: "open", inviteCode: "", announcement: "", hideExamples: false, siteUrl: "" };
   for (const r of db().prepare("SELECT key, value FROM app_settings").all() as { key: string; value: string }[]) out[r.key] = JSON.parse(r.value);
   return out as AppSettings;
 }

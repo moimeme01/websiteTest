@@ -23,5 +23,12 @@ export const TRIES_WINDOW_MS = 15 * 60_000;
 
 export const MIN_PASSWORD = 8;
 
+/** Forgotten password: how long the code from the admin works. It works once. */
+export const RESET_CODE_MS = 24 * HOUR;
+/** A request the admin does not answer ends after this. */
+export const RESET_OPEN_MS = 3 * DAY;
+/** Wrong codes allowed before the code stops working. */
+export const RESET_TRIES = 10;
+
 /** Page closed for longer than this while the timer ran: ask if the time counts. */
 export const AWAY_ASK_MS = 10 * 60_000;

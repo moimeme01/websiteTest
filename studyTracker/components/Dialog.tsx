@@ -16,7 +16,7 @@ export default function Dialog({ label, className = "", onClose, children }: { l
         close.current();
       }
       if (e.key !== "Tab" || !box.current) return;
-      const all = [...box.current.querySelectorAll<HTMLElement>("button:not(:disabled), a[href], input")];
+      const all = [...box.current.querySelectorAll<HTMLElement>("button:not(:disabled), a[href], input, textarea")];
       const [a, z] = [all[0], all[all.length - 1]];
       if (e.shiftKey ? document.activeElement === a || document.activeElement === box.current : document.activeElement === z) {
         e.preventDefault();

@@ -5,6 +5,13 @@ import { fail, ok, withAdmin } from "@/lib/api";
 export async function PUT(req: Request) {
   return withAdmin(req, async (admin) => {
     const b = await req.json();
+    // The Admin page tells where the site is, for the links in mails.
+    if ("siteUrl" in b) {
+      const url = String(b.siteUrl).slice(0, 200);
+      if (!/^https?:\/\/[^\s"'<>]+$/.test(url)) return fail("This address can't be read.");
+      saveAppSettings({ siteUrl: url });
+      return ok();
+    }
     const patch: Partial<AppSettings> = {};
     if ("signup" in b) {
       if (!["open", "code", "closed"].includes(b.signup)) return fail("Unknown choice");
