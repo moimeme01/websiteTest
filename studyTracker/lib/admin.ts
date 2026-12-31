@@ -17,7 +17,9 @@ export type AdminUser = {
   sessions: number;
   totalMs: number;
   weekMs: number;
+  /** Friends with an account of their own, and example friends. */
   friends: number;
+  examples: number;
   devices: number;
   running: string | null;
 };
@@ -28,7 +30,8 @@ export function adminUsers(): AdminUser[] {
     .prepare(
       `SELECT u.id, u.username, u.name, u.role, u.disabled, u.is_demo, u.created_at, u.last_seen_at,
         COALESCE(s.n, 0) sessions, COALESCE(s.total, 0) totalMs, COALESCE(s.week, 0) weekMs, s.running,
-        (SELECT COUNT(*) FROM friendships f JOIN users o ON o.id = CASE WHEN f.from_id = u.id THEN f.to_id ELSE f.from_id END WHERE f.accepted = 1 AND (f.from_id = u.id OR f.to_id = u.id) AND ${visibleUser().replace("u.", "o.")}) friends,
+        (SELECT COUNT(*) FROM friendships f JOIN users o ON o.id = CASE WHEN f.from_id = u.id THEN f.to_id ELSE f.from_id END WHERE f.accepted = 1 AND o.is_demo = 0 AND (f.from_id = u.id OR f.to_id = u.id) AND ${visibleUser().replace("u.", "o.")}) friends,
+        (SELECT COUNT(*) FROM friendships f JOIN users o ON o.id = CASE WHEN f.from_id = u.id THEN f.to_id ELSE f.from_id END WHERE f.accepted = 1 AND o.is_demo = 1 AND (f.from_id = u.id OR f.to_id = u.id) AND ${visibleUser().replace("u.", "o.")}) examples,
         (SELECT COUNT(*) FROM logins l WHERE l.user_id = u.id) devices
        FROM users u LEFT JOIN (
          SELECT user_id, SUM(end_at IS NOT NULL) n, SUM(${MS}) total, SUM(CASE WHEN start_at >= ? THEN ${MS} ELSE 0 END) week, MAX(CASE WHEN end_at IS NULL THEN start_at END) running

@@ -171,6 +171,7 @@ export default function AdminView({ me, users, overview, app, version, now, inbo
                     <th style={{ textAlign: "right" }}>Week</th>
                     <th style={{ textAlign: "right" }}>Total</th>
                     <th style={{ textAlign: "right" }}>Sessions</th>
+                    <th style={{ textAlign: "right" }}>Friends</th>
                     <th />
                   </tr>
                 </thead>
@@ -187,6 +188,10 @@ export default function AdminView({ me, users, overview, app, version, now, inbo
                       <td className="num" style={{ textAlign: "right", whiteSpace: "nowrap" }}><Count still value={u.weekMs} /></td>
                       <td className="num" style={{ textAlign: "right", whiteSpace: "nowrap" }}><Count still value={u.totalMs} /></td>
                       <td className="num" style={{ textAlign: "right" }}>{u.sessions}</td>
+                      <td className="num" style={{ textAlign: "right", whiteSpace: "nowrap" }}>
+                        {u.friends}
+                        {u.examples > 0 && <div className="lbl">+ {u.examples} example{u.examples === 1 ? "" : "s"}</div>}
+                      </td>
                       <td style={{ textAlign: "right" }}>
                         {u.id === me ? (
                           <span className="lbl">You</span>
@@ -199,10 +204,10 @@ export default function AdminView({ me, users, overview, app, version, now, inbo
                     </tr>,
                     open === u.id && (
                       <tr key={`${u.id}m`} className="sel">
-                        <td colSpan={6}>
+                        <td colSpan={7}>
                           <div className="row wrap" style={{ gap: 8 }}>
                             <span className="lbl">
-                              {u.friends} friend{u.friends === 1 ? "" : "s"} · {u.devices} device{u.devices === 1 ? "" : "s"}
+                              {u.devices} device{u.devices === 1 ? "" : "s"}
                             </span>
                             {!u.is_demo && (
                               <>

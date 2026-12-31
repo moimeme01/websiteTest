@@ -16,6 +16,7 @@ import ZonePicture from "@/components/ZonePicture";
 import { nameList, takeGuests } from "@/components/StartChoice";
 import { useNight } from "@/components/useNight";
 import { isIsland, islandKey } from "@/lib/zone";
+import IslandPeople from "@/components/IslandPeople";
 import Padlock from "@/components/Padlock";
 import type { Places } from "@/app/api/zone/route";
 import type { ZoneState } from "@/lib/friends-zone";
@@ -32,6 +33,8 @@ export default function WorldView({ airports, requests, username, flyTo, zone, i
   /** The postcard for a friend without an account. */
   const [card, setCard] = useState(false);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  /** The list of people of this island is open. */
+  const [people, setPeople] = useState<number | null>(null);
   const [leaving, setLeaving] = useState(false);
   /** The friend I want to visit studies at the zone: join them there? */
   const [invite, setInvite] = useState<{ who: string; zone: ZoneState } | null>(null);
@@ -79,7 +82,7 @@ export default function WorldView({ airports, requests, username, flyTo, zone, i
     setLeaving(true);
     setMsg(null);
     try {
-      const to = await api<ZoneState>("/api/zone", "POST", meets ? { accept: meets } : { depart: true, island, guests: island === "new" ? takeGuests() : undefined });
+      const to = await api<ZoneState>("/api/zone", "POST", meets ? { accept: meets } : { depart: true, island, ...(island === "new" ? takeGuests() : {}) });
       // I was there already.
       if (zones.some((z) => z.joined && z.island === to.island)) return router.push("/zone");
       // The island I leave stays on the map until I land, as it was.
@@ -147,7 +150,7 @@ export default function WorldView({ airports, requests, username, flyTo, zone, i
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [toZone]);
 
-  const placeOf = (z: ZoneState) => (z.island ? "private island" : night ? "campfire" : "friends' zone");
+  const placeOf = (z: ZoneState) => (z.name ? z.name : z.island ? "private island" : night ? "campfire" : "friends' zone");
   const shown = sel && isIsland(sel) ? zones.find((z) => islandKey(z.island) === sel) : undefined;
   const there = shown?.members.filter((m) => !m.me) ?? [];
   const place = invite ? placeOf(invite.zone) : "";
@@ -176,7 +179,7 @@ export default function WorldView({ airports, requests, username, flyTo, zone, i
             <div className="between">
               <h2 style={{ margin: 0 }}>
                 {shown.island && <Padlock />}
-                {shown.island ? "Private island" : night ? "Campfire" : "Friends' zone"}
+                {shown.name ? shown.name : shown.island ? "Private island" : night ? "Campfire" : "Friends' zone"}
               </h2>
               <button type="button" className="x" onClick={() => setSel(null)} aria-label="Close">
                 ✕
@@ -192,15 +195,21 @@ export default function WorldView({ airports, requests, username, flyTo, zone, i
                 ))}
               </ul>
             ) : (
-              <p style={{ margin: 0, lineHeight: 1.45 }}>{shown.island ? "Your guests are not here yet." : "Nobody is here yet. Study here, and your friends can join you."}</p>
+              <p style={{ margin: 0, lineHeight: 1.45 }}>{shown.invitedBy ? `${shown.invitedBy} invites you. After your first flight you come back when you like.` : shown.name ? "Nobody is here now." : shown.island ? "Your guests are not here yet." : "Nobody is here yet. Study here, and your friends can join you."}</p>
             )}
             <button type="button" className="btn go" disabled={leaving} onClick={() => visitZone(shown.island)}>
-              {shown.joined ? "Back to your plane" : `Fly to the ${placeOf(shown)}`}
+              {shown.joined ? "Back to your plane" : `Fly to ${shown.name ? "" : "the "}${placeOf(shown)}`}
             </button>
+            {shown.name && (
+              <button type="button" className="btn ghost" onClick={() => setPeople(shown.island)}>
+                {shown.mine ? "Invite and manage" : "People"}
+              </button>
+            )}
             {shown.island && <p className="lbl" style={{ margin: 0 }}>Only its guests see this island.</p>}
             {msg && !msg.ok && <p className="error" style={{ margin: 0 }}>{msg.text}</p>}
           </section>
         )}
+        {people !== null && <IslandPeople id={people} onChange={router.refresh} onGone={() => (setPeople(null), setSel(null), router.refresh())} onClose={() => setPeople(null)} />}
         {invite && host && (
           <Dialog label={`${host.name} is at the ${place}`} className="invite" onClose={() => setInvite(null)}>
             <ZonePicture state={invite.zone} night={night} />

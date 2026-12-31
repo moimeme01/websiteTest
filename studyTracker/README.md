@@ -28,7 +28,7 @@ The first launch asks you to create an account. **The first account is the admin
 - To use another file, set `AIRPORT_DB`, e.g. `AIRPORT_DB=./data/other.db npm run dev`.
 - Back up from **Settings → Data** (CSV export or full JSON backup, which you can restore).
 
-- Voice messages of the last 24 hours: `data/voice/` (they are not in the backups).
+- Voice messages of today: `data/voice/` (they are not in the backups).
 - The keys of the alerts: `data/push-keys.json`, made at the first use. Keep it: with other keys, everybody has to allow alerts again.
 
 ### Updating the code without losing your data
@@ -131,16 +131,29 @@ server clears one to land (`askToLand` in `lib/friends-zone.ts`) and the others 
 session runs, and the button with the four corners at the top right of each page takes you back.
 
 Everybody at the zone, or on the way to it, hears the **tower radio** (`lib/zone-chat.ts`). Like a real voice, a message only
-reaches the people who are there at that moment. Each gate has its own colour (`lib/people-colors.ts`), used on the radio,
+reaches the people who are there at that moment. What you heard stays on your radio until midnight, also when you leave and
+come back; then they are erased and the **logbook** of that place keeps a recap. Each gate has its own colour (`lib/people-colors.ts`), used on the radio,
 over the plane, on the rug and in the fire.
 
 The lounge has its own radio, for text and voice. The server marks what is said there and only gives it to the people who
-were in the lounge at that moment, during that break. People in the lounge do not get the messages of the gates either.
+were in the lounge at that moment. People in the lounge do not get the messages of the gates either. These messages stay until
+midnight too. They are not in the logbook: the lounge radio itself shows a recap of the last day you were there, for a week
+(table `lounge_recaps`).
+
+**Logbook** (`components/Logbook.tsx`, `lib/diary.ts`): the small book next to the radio. One page for each day that has passed,
+with the hours, the winners (most studied, longest session, most messages), a crown for the best student and a recap of the
+radio. The friends' zone has one, about you and your friends. Each private island with a name has its own, for its people only:
+it counts the sessions studied there (`sessions.island`; a session counts whole for the last such island where it ran). The
+hours are read from the sessions, so a corrected session is right there too. The recap is written at midnight (server time)
+for each person, from the messages they
+could hear, visits included, and kept in the table `diary`. `lib/radio-recap.ts` makes it: a small program that counts words
+with the lists of `config/radio-words.ts` (English, French, Dutch, Italian). No AI model and no other service is used. Voice
+messages are only counted. The chat between two gates during a visit stays 30 days, as before.
 
 **Voice messages** are off until a user switches them on in **Settings → Session**; sending and hearing are two choices. The
 browser records (20 seconds at most), makes it sound like a radio (`lib/radio-voice.ts`) and sends it to this server only.
-`lib/voice.ts` keeps it in `data/voice/` and gives it only to the people who were at the zone when it was sent. After 24
-hours it can't be played any more, and the server erases it within a minute (or at its next start). At the gates of the
+`lib/voice.ts` keeps it in `data/voice/` and gives it only to the people who were at the zone when it was sent. At
+midnight it can't be played any more, and the server erases it within a minute (or at its next start). At the gates of the
 friends' zone a message never plays by itself: it waits in the radio. On a private island and in the lounge it plays when it
 arrives, or a silent question comes first (the choice in Settings). The lengths, volumes and the start sound are in `config/voice.ts` and
 `public/sounds/`. Browsers only give the microphone to a page on HTTPS or on `localhost`.
@@ -170,6 +183,11 @@ the link still works, with the general picture `public/postcard.jpg`. For this t
 for the friends you give a seat, at most 12 planes. Only they see it on the map, from the invitation on; "Not now", or no
 answer within 15 minutes, takes it away again. Everybody on it can invite their own friends. It has its own radio, voice messages
 and lounge, and it is erased when the last person leaves. The others see that you study, but not where.
+
+With **Keep this island** it gets a name and stays, also when it is empty. Only its owner invites people (12 at most, the owner
+included), and once is enough: they then find it on the map and in **Start session**. "Not now" only closes the pass on the
+screen. The owner can rename it, remove people or delete it, and the others can leave it (`components/IslandPeople.tsx`,
+`/api/island`). When the owner's account is deleted, the person who came first takes over.
 
 Invited while on a private island, you choose: leave, or invite that friend to your island. When you leave, you meet on the
 friends' zone, on their private island, or on a new one. If your friend has to move too, they are asked first, and both planes
@@ -409,6 +427,11 @@ The page must stay open behind it. Firefox on Android has neither, and says so i
 ## Airlines and registrations
 
 Every plane gets an operator and a Belgian-style registration (OO-XXX), picked from its week so it never changes. Small piston planes fly for a club, freighters for a cargo company, the rest for an airline. The names are made up. Edit or add them in `config/airlines.ts`.
+
+Users can paint their planes: the button at the gate, a click on the plane, or **Settings → Hangar**. `components/PaintShop.tsx`
+is the editor, `lib/paint.ts` what a paint is and its checks, `lib/skin.ts` draws it on the plane. The 20 real airlines are in
+`config/world-airlines.ts`, the stickers in `config/stickers.ts`. A paint counts from the week it was chosen in; army and
+holiday planes keep their own.
 
 ## Editing the plane steps
 

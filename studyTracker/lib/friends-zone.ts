@@ -14,7 +14,7 @@ import { db, getAppSettings, visibleUser } from "./db";
 import { BREAK_GRACE_MS, UNSAVED_MS, WHERE_LATE_MS, WHERE_MS } from "@/config/lounge";
 import { HttpError, userById, type User } from "./auth";
 import { currentSession, durationMs } from "./data";
-import { addGuest, guestCame, islandsFor, makeIsland, maySee } from "./private-islands";
+import { addGuest, guestCame, islandsFor, makeIsland, maySee, keptIsland } from "./private-islands";
 import { statusOf, travelPlane, type GatePlane, type Person, type Status } from "./social";
 
 /** A break in the lounge. */
@@ -42,6 +42,12 @@ export type ZoneMember = Person & {
 export type ZoneState = {
   /** Number of the private island, or null: the friends' zone. */
   island: number | null;
+  /** Its name, when it is one that stays. */
+  name: string | null;
+  /** It is mine: I say who may come. */
+  mine: boolean;
+  /** First name of the owner who invited me, while I have not been there. */
+  invitedBy: string | null;
   gates: number;
   /** Everybody there or on the way, you included if you are. */
   members: ZoneMember[];
@@ -79,8 +85,12 @@ function present(): Row[] {
     .prepare("DELETE FROM zone WHERE until < ? AND break_until IS NULL AND (session_id IS NULL OR NOT EXISTS (SELECT 1 FROM sessions s WHERE s.id = zone.session_id AND s.end_at IS NULL))")
     .run(now);
   sendHome(now);
-  // Nobody left on a private island: it is gone, with its guests and invitations. (Example friends do not keep it.)
-  db().prepare("DELETE FROM islands WHERE NOT EXISTS (SELECT 1 FROM zone z WHERE z.island = islands.id AND z.owner IS NULL)").run();
+  // For the logbook of an island with a name: what is studied there.
+  db()
+    .prepare("UPDATE sessions SET island = (SELECT z.island FROM zone z WHERE z.session_id = sessions.id) WHERE end_at IS NULL AND EXISTS (SELECT 1 FROM zone z JOIN islands i ON i.id = z.island WHERE z.session_id = sessions.id AND z.arrived = 1 AND z.owner IS NULL AND i.name IS NOT NULL AND z.island IS NOT sessions.island)")
+    .run();
+  // Nobody left on a private island without a name: it is gone, with its guests and invitations. (Example friends do not keep it.)
+  db().prepare("DELETE FROM islands WHERE name IS NULL AND NOT EXISTS (SELECT 1 FROM zone z WHERE z.island = islands.id AND z.owner IS NULL)").run();
   const rows = db().prepare(`SELECT z.* FROM zone z JOIN users u ON u.id = z.user_id WHERE u.disabled = 0 AND ${visibleUser()} ORDER BY z.since, z.user_id`).all() as Row[];
   landDemo(rows);
   return rows;
@@ -209,7 +219,9 @@ export function zoneState(uid: number, island?: number | null): ZoneState {
       },
     ];
   });
-  return { island: place, gates: Math.max(MIN_GATES, mine + 1, ...members.map((m) => m.gate + 1)), members, joined: gate.has(uid), myGate: mine };
+  const kept = place ? keptIsland(place) : null;
+  const been = kept && kept.owner !== uid ? (db().prepare("SELECT been FROM island_guests WHERE island_id = ? AND user_id = ?").get(place, uid) as { been: number } | undefined)?.been : 1;
+  return { island: place, name: kept?.name ?? null, mine: kept?.owner === uid, invitedBy: been || !kept?.owner ? null : (userById(kept.owner)?.name.split(" ")[0] ?? null), gates: Math.max(MIN_GATES, mine + 1, ...members.map((m) => m.gate + 1)), members, joined: gate.has(uid), myGate: mine };
 }
 
 /** The private islands on my map. Nobody else learns that they exist. */
@@ -256,14 +268,14 @@ export function keepAtZone(uid: number) {
  * Take off to the zone (`arrived` false), or land there. `stay`: only if my plane is still there.
  * `to`: a private island, "new" for a new one, or null for the friends' zone. Without it: where I am.
  */
-export function joinZone(me: User, arrived: boolean, stay = false, to?: number | "new" | null) {
+export function joinZone(me: User, arrived: boolean, stay = false, to?: number | "new" | null, name: string | null = null) {
   db()
     .transaction(() => {
       const all = present();
       const was = all.find((r) => r.user_id === me.id);
       if (!was && stay) return;
       if (typeof to === "number" && !maySee(me.id, to)) throw new HttpError("This private island is gone, or your invitation has ended.", 410);
-      const island = to === "new" ? makeIsland(me.id) : to === undefined || stay ? (was?.island ?? null) : to;
+      const island = to === "new" ? makeIsland(me.id, name) : to === undefined || stay ? (was?.island ?? null) : to;
       const g = groupOf(me.id, all, island);
       const row = g.rows.find((r) => r.user_id === me.id);
       if (!row && g.rows.length >= MAX_GATES) throw new HttpError(`${island ? "This private island" : "The friends' zone"} is full: ${MAX_GATES} planes are there.`, 409);

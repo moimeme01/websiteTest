@@ -2,8 +2,6 @@
 
 /** Longest message, in seconds. */
 export const VOICE_MAX_S = 20;
-/** Erased from the server after this time. */
-export const VOICE_KEEP_MS = 24 * 3_600_000;
 /** Samples per second. A radio carries nothing above 4 kHz, so 8000 are enough: 16 KB per second. */
 export const VOICE_RATE = 8000;
 /** Played before each message. The one after it is made in lib/radio-voice.ts. */

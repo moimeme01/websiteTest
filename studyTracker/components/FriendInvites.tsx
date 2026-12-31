@@ -31,12 +31,12 @@ function claim(user: string, at: number) {
  * choose: leave it for that friend, or invite them there (lib/meetings.ts).
  */
 export default function FriendInvites({ user }: { user: string }) {
-  const { invites, meetings, island, reload } = useSocial();
+  const { invites, meetings, island, kept, reload } = useSocial();
   const { night } = useNight();
   const router = useRouter();
   /** Answered here, while the server still lists it. */
   const [gone, setGone] = useState<string[]>([]);
-  const placeOf = (island: number | null) => (island ? "a private island" : night ? "the campfire" : "the friends' zone");
+  const placeOf = ({ island, kept }: { island: number | null; kept: string | null }) => (kept ? kept : island ? "a private island" : night ? "the campfire" : "the friends' zone");
   const join = (island: number | null) => router.push(`/world?zone=fly${island ? `&island=${island}` : ""}`);
 
   useEffect(() => {
@@ -47,7 +47,7 @@ export default function FriendInvites({ user }: { user: string }) {
         .then((state) => {
           // The server has sent it to this browser already.
           if (state === "on") return;
-          const n = new Notification(`${i.name} invites you to ${placeOf(i.island)}`, { body: i.there.length ? `Already there: ${i.there.join(", ")}` : undefined, tag: `invite-${i.username}`, icon: `${BASE_PATH}/icon-192.png` });
+          const n = new Notification(`${i.name} invites you to ${placeOf(i)}`, { body: i.there.length ? `Already there: ${i.there.join(", ")}` : undefined, tag: `invite-${i.username}`, icon: `${BASE_PATH}/icon-192.png` });
           n.onclick = () => {
             window.focus();
             n.close();
@@ -103,7 +103,7 @@ export default function FriendInvites({ user }: { user: string }) {
   };
   const { mine, asked, mates } = meetings;
   const ask = asked[0];
-  const stays = mates.length ? `${nameList(mates)} ${mates.length === 1 ? "stays" : "stay"} on this island.` : "This island disappears.";
+  const stays = mates.length ? `${nameList(mates)} ${mates.length === 1 ? "stays" : "stay"} on this island.` : kept ? "This island stays." : "This island disappears.";
   /** Where to meet: at once when they are there already, else they are asked first. */
   const meet = async (place: "new" | "friends" | "theirs") => {
     const x = leave!;
@@ -166,7 +166,7 @@ export default function FriendInvites({ user }: { user: string }) {
           </div>
         </section>
       )}
-      {i && island && (
+      {i && island && !i.kept && (
         <section key={`${i.username}-${i.at}`} className="started" aria-label="An invitation">
           {head("INVITATION", no, "Not now, close")}
           <div className="started-who">
@@ -178,10 +178,12 @@ export default function FriendInvites({ user }: { user: string }) {
                 <b>Leave and join {first(i)}</b>
                 {stays}
               </button>
-              <button type="button" disabled={busy} onClick={() => send({ here: i.username })}>
-                <b>Invite {first(i)} here</b>
-                {first(i)} then sees your private island.
-              </button>
+              {(!kept || kept.mine) && (
+                <button type="button" disabled={busy} onClick={() => send({ here: i.username })}>
+                  <b>Invite {first(i)} here</b>
+                  {first(i)} then sees your private island.
+                </button>
+              )}
             </div>
             {!leave && problem}
             <button type="button" className="btn ghost sm" onClick={no}>
@@ -190,14 +192,15 @@ export default function FriendInvites({ user }: { user: string }) {
           </div>
         </section>
       )}
-      {i && !island && (
+      {i && (!island || i.kept) && (
         <section key={`${i.username}-${i.at}`} className="started" aria-label="An invitation">
           {head("INVITATION", no, "Not now, close")}
           <div className="started-body">
             <div className="started-who">
               <span className="pass-lbl">From</span>
               <b className="started-name">{i.name}</b>
-              <span>invites you to {placeOf(i.island)}</span>
+              <span>invites you to {placeOf(i)}</span>
+              {i.kept && <span className="lbl">A private island that stays. After this you fly there when you like.</span>}
               {i.there.length > 0 && (
                 <>
                   <span className="pass-lbl">Already there</span>

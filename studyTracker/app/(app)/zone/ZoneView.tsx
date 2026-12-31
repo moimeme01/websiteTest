@@ -9,6 +9,9 @@ import { askBreak } from "@/components/AfterStudy";
 import Padlock from "@/components/Padlock";
 import WalkieTalkie from "@/components/WalkieTalkie";
 import InviteFriends from "@/components/InviteFriends";
+import IslandPeople from "@/components/IslandPeople";
+import Logbook from "@/components/Logbook";
+import BookButton from "@/components/BookButton";
 import BoardingPass from "@/components/BoardingPass";
 import VoiceButton from "@/components/VoiceButton";
 import { useVoice } from "@/components/VoiceProvider";
@@ -28,7 +31,7 @@ import type { ZoneMember, ZoneState } from "@/lib/friends-zone";
 import type { WorldAirport } from "@/lib/social";
 import { BREAK_MORE } from "@/config/lounge";
 import { endOf, fmtLeft, hearRest } from "@/lib/rest";
-import { fmtClock } from "@/lib/time";
+import { fmtClock, fmtShortDate, parseDay } from "@/lib/time";
 
 const EVERY_MS = 2500;
 /** Planes are in the air: look more often. */
@@ -41,6 +44,15 @@ const BUBBLE_MS = 25_000;
 let readUpTo = 0;
 /** The same for voice messages. */
 let heardUpTo = 0;
+/** Both, for the next visit in this browser: what was read does not count as new again. */
+const SEEN = "airport.radio.";
+const keepSeen = (user: string) => {
+  try {
+    localStorage.setItem(SEEN + user, JSON.stringify([readUpTo, heardUpTo]));
+  } catch {
+    /* private mode: at worst it counts them again */
+  }
+};
 
 /** The countdown of my break, over the lounge. */
 function Countdown({ end }: { end: number }) {
@@ -108,9 +120,17 @@ export default function ZoneView({ me, first, landed, start }: { me: WorldAirpor
   /** The boarding pass over my plane. */
   const [pass, setPass] = useState(false);
   const [inviting, setInviting] = useState(false);
+  /** The recap of the last day in the lounge, over its radio. */
+  const [before, setBefore] = useState<ZoneChat["before"]>(null);
+  /** The logbook is open, or has a page I have not read. */
+  const [book, setBook] = useState(false);
+  const [fresh, setFresh] = useState(false);
+  /** The start of today, by the server: a new page is written then. */
+  const [today, setToday] = useState(0);
   const [chat, setChat] = useState<ZoneMessage[]>([]);
   const [talking, setTalking] = useState<string[]>([]);
-  const [radio, setRadio] = useState(true);
+  /** Open. It starts as the small walkie-talkie. */
+  const [radio, setRadio] = useState(false);
   const [wide, setWide] = useState(false);
   /** The newest message seen while the radio was open. */
   const [read, setRead] = useState(readUpTo);
@@ -128,15 +148,11 @@ export default function ZoneView({ me, first, landed, start }: { me: WorldAirpor
     setOutside(false);
   }, [active]);
 
-  // A small screen has no room for both: the radio waits in its button.
   useEffect(() => {
     const look = () => setWide(window.innerWidth >= 1100);
     look();
     window.addEventListener("resize", look);
     return () => window.removeEventListener("resize", look);
-  }, []);
-  useEffect(() => {
-    if (window.innerWidth < 900 || window.innerHeight < 620) setRadio(false);
   }, []);
 
   /** Whose radio the chat is: of the lounge or of the gates. */
@@ -148,8 +164,12 @@ export default function ZoneView({ me, first, landed, start }: { me: WorldAirpor
       room.current = c.lounge;
       setChat([]);
     }
+    setBefore((old) => (JSON.stringify(old) === JSON.stringify(c.before) ? old : c.before));
+    setToday(c.from);
     setTalking((old) => (old.join() === c.talking.join() ? old : c.talking));
-    if (c.messages.length) setChat((old) => (c.messages[c.messages.length - 1].id === old[old.length - 1]?.id ? old : [...old.filter((o) => !c.messages.some((m) => m.id === o.id)), ...c.messages].sort((a, b) => a.at - b.at || a.id - b.id).slice(-80)));
+    // Midnight: a new day, an empty radio.
+    setChat((old) => (old.length && old[0].at < c.from ? old.filter((m) => m.at >= c.from) : old));
+    if (c.messages.length) setChat((old) => (c.messages[c.messages.length - 1].id === old[old.length - 1]?.id ? old : [...old.filter((o) => !c.messages.some((m) => m.id === o.id)), ...c.messages].sort((a, b) => a.at - b.at || a.id - b.id).slice(-200)));
   }, [takeVoices]);
   const call = useCallback(
     async (body: Record<string, boolean | number | null>) => {
@@ -182,14 +202,33 @@ export default function ZoneView({ me, first, landed, start }: { me: WorldAirpor
       return false;
     }
   };
+  /** Of the friends' zone (0) or of an island that stays. An island without a name disappears: it has no logbook. */
+  const logbook = !state.island ? 0 : state.name ? state.island : null;
+  useEffect(() => {
+    if (logbook === null || !today) return;
+    api<{ unread: boolean }>(`/api/diary?new=1&place=${logbook}`).then((r) => setFresh(r.unread), () => {});
+  }, [logbook, today]);
   const newest = chat[chat.length - 1]?.id ?? 0;
   useEffect(() => {
-    if (radio && newest) setRead((readUpTo = newest));
-  }, [radio, newest]);
+    if (!radio || !newest) return;
+    setRead((readUpTo = Math.max(readUpTo, newest)));
+    keepSeen(me.username);
+  }, [radio, newest, me.username]);
+  useEffect(() => {
+    try {
+      const [r, h] = JSON.parse(localStorage.getItem(SEEN + me.username) ?? "[0,0]").map(Number);
+      setRead((readUpTo = Math.max(readUpTo, r || 0)));
+      setHeard((heardUpTo = Math.max(heardUpTo, h || 0)));
+    } catch {
+      /* private mode */
+    }
+  }, [me.username]);
   const newestVoice = voice.list[voice.list.length - 1]?.id ?? 0;
   useEffect(() => {
-    if (radio && newestVoice) setHeard((heardUpTo = newestVoice));
-  }, [radio, newestVoice]);
+    if (!radio || !newestVoice) return;
+    setHeard((heardUpTo = Math.max(heardUpTo, newestVoice)));
+    keepSeen(me.username);
+  }, [radio, newestVoice, me.username]);
   // The open radio shows the question about a voice message itself.
   useEffect(() => {
     hold(radio && !home);
@@ -329,6 +368,7 @@ export default function ZoneView({ me, first, landed, start }: { me: WorldAirpor
         ),
       }
     : undefined;
+  const place = state.name ?? "the friends' zone";
   const studying = state.members.filter((m) => (m.me ? timer.state === "running" : m.arrived && m.status.kind === "studying")).length;
   return (
     <div className={`zone${night ? " night" : ""}`}>
@@ -336,7 +376,7 @@ export default function ZoneView({ me, first, landed, start }: { me: WorldAirpor
       {known && !lounge && <ZoneCanvas state={state} night={night} landed={landed && !rest} myStatus={mine} says={says} speaks={speaks} edit={edit} />}
       <header className="zone-top">
         <div>
-          <h1>{lounge ? "Lounge" : state.island ? <><Padlock />Private island</> : night ? "Campfire" : "Friends' zone"}</h1>
+          <h1>{lounge ? "Lounge" : state.island ? <><Padlock />{state.name ?? "Private island"}</> : night ? "Campfire" : "Friends' zone"}</h1>
           <span>
             {lounge ? `${resting(state).length === 1 ? "1 person" : `${resting(state).length} people`} on a break · ${studying} studying` : `${state.gates} ${night ? "stands" : "gates"} · ${studying === 1 ? "1 person" : `${studying} people`} studying`}
           </span>
@@ -383,6 +423,7 @@ export default function ZoneView({ me, first, landed, start }: { me: WorldAirpor
         </p>
       )}
       <div className="zone-radio">
+        {logbook !== null && !lounge && <BookButton fresh={fresh} name={place} onOpen={() => setBook(true)} />}
         {radio ? (
           <TowerRadio
             key={rest ? "lounge" : "gates"}
@@ -392,7 +433,8 @@ export default function ZoneView({ me, first, landed, start }: { me: WorldAirpor
             lines={lines}
             ask={voice.question}
             mic={voice.send ? <VoiceButton onError={setChatError} onTalk={setLevels} /> : undefined}
-            note={[rest ? "Only people in the lounge hear you." : resting(state).length ? "People in the lounge do not hear you." : "", voice.send || voice.list.length > 0 ? "Voice messages are erased after 24 hours." : ""].filter(Boolean).join(" ") || undefined}
+            note={[rest ? "Only people in the lounge hear you." : resting(state).length ? "People in the lounge do not hear you." : "", rest ? "Erased at midnight. A short recap stays on this radio." : logbook === null ? "Erased at midnight." : "Erased at midnight. The logbook keeps a recap."].filter(Boolean).join(" ") || undefined}
+            before={rest && before ? <><b>{fmtShortDate(parseDay(before.day))}</b> {before.text}</> : undefined}
             talking={talker ? { name: talker.name.split(" ")[0], color: cssAt(talker.gate) } : null}
             empty={rest ? "This radio stays in the lounge. Say hello!" : "Everybody at the gates hears you here. Say hello!"}
             error={chatError}
@@ -410,11 +452,13 @@ export default function ZoneView({ me, first, landed, start }: { me: WorldAirpor
         ))}
         <li className="zone-invite">
           <button type="button" onClick={() => setInviting(true)}>
-            + Invite friends
+            {!state.name ? "+ Invite friends" : state.mine ? "+ Invite and manage" : "People of this island"}
           </button>
         </li>
       </ul>
-      {inviting && <InviteFriends night={night} secret={!!state.island} onClose={() => setInviting(false)} />}
+      {book && logbook !== null && <Logbook key={logbook} place={logbook} name={place} onRead={() => setFresh(false)} onClose={() => setBook(false)} />}
+      {inviting && state.name && <IslandPeople id={state.island!} onChange={() => call({ stay: true })} onGone={() => setInviting(false)} onClose={() => setInviting(false)} />}
+      {inviting && !state.name && <InviteFriends night={night} secret={!!state.island} onClose={() => setInviting(false)} />}
     </div>
   );
 }

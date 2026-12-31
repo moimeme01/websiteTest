@@ -27,6 +27,7 @@
  * x) with its left side (+y) facing the viewer, so the bridges are in view.
  */
 import { liveryFor } from "@/config/airlines";
+import { splitSeed } from "./paint";
 import { branchStyle, type WarTag } from "./war";
 const hexRgb = (h: string): RGB => [parseInt(h.slice(1, 3), 16), parseInt(h.slice(3, 5), 16), parseInt(h.slice(5, 7), 16)];
 import { discsOf, moveAt, planTraffic, slots, touch, type Env, type Phase, type Pose, type Traffic, type Unit } from "./ground-traffic";
@@ -1042,6 +1043,8 @@ export function drawGate(canvas: HTMLCanvasElement, scene: GateScene, t: number,
 
   const paint = scene.paint === undefined ? scene.war : scene.paint;
   const lv = m ? liveryFor(scene.seed, m, paint) : null;
+  // The flight and the luggage don't change with the paint.
+  const week = splitSeed(scene.seed).base;
   const pf = frame(XN, YP, 0); // plane frame: a from the nose (+x), b to the left side (+y)
   const prof = m ? bodyProfile(m) : null;
   const pz = m ? planeZ(m) : 1.1;
@@ -1229,10 +1232,10 @@ export function drawGate(canvas: HTMLCanvasElement, scene: GateScene, t: number,
   sign(gateY, zSign, gateText, [248, 206, 52], [28, 28, 30], g + 1);
   if (m && lv && flightOn) {
     // Departure screen hanging inside the lounge, under the gate sign.
-    const dest = party ? (party === "winter" ? "LAPLAND" : "BORA BORA") : DESTS[tier][Math.floor(hash(`${scene.seed}d`) * DESTS[tier].length)];
+    const dest = party ? (party === "winter" ? "LAPLAND" : "BORA BORA") : DESTS[tier][Math.floor(hash(`${week}d`) * DESTS[tier].length)];
     const fl = war
       ? `${war.branch.toUpperCase().replace(/[^A-Z0-9 ]/g, "").slice(0, 12)} SORTIE`
-      : `${lv.airline.short.slice(0, 2)}${100 + Math.floor(hash(`${scene.seed}f`) * 899)} ${dest}`;
+      : `${lv.airline.short.slice(0, 2)}${100 + Math.floor(hash(`${week}f`) * 899)} ${dest}`;
     const text = gateY + halfW(fl, g) < y1 - 1 ? fl : fl.split(" ")[0];
     const zScr = GLASS_Z1 - 0.2 - ((textSize(text, g).h + 4 * g) * zoom) / 2 / k;
     sign(gateY, zScr, text, [24, 26, 32], [250, 190, 60], g);
@@ -1344,7 +1347,7 @@ export function drawGate(canvas: HTMLCanvasElement, scene: GateScene, t: number,
   if (m && doors && prof && !party) {
     const { fwd: fwdHold, aft: aftHold } = doors.cargo;
     // The vehicles, at their places around the plane.
-    for (const it of equipment(m, tier, scene.seed)) {
+    for (const it of equipment(m, tier, week)) {
       const p = placeOf(it);
       const draw = () => it.draw(s, p, 1, t);
       const kind = it.unit.id === "tug" ? "tug" : "gse";

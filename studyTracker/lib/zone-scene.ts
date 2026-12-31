@@ -40,7 +40,7 @@ export function movingPlanes(k: number, night: boolean) {
   return (p: Pick<ZoneMember, "username" | "plane">, heading: number) => {
     const m = getModel(p.plane.model, 1);
     const step = ((Math.round(heading / STEP) % 180) + 180) % 180;
-    const key = `${p.username}|${m.id}|${step}`;
+    const key = `${p.username}|${m.id}|${p.plane.seed}|${step}`;
     let hit = cache.get(key);
     if (!hit) {
       if (cache.size > 700) cache.clear();

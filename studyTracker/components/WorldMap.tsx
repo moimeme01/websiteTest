@@ -814,7 +814,7 @@ export default function WorldMap({ airports, plane, flight, onArrived, onPick, s
           setCaption(queue.place > 1 ? `Waiting in the sky: number ${queue.place} in the queue` : `Waiting in the sky: ${queue.first || "another plane"} lands first`);
         } else if (key !== phase) {
           phase = key;
-          const camp = zn?.island ? "the private island" : night ? "the campfire" : "the friends' zone";
+          const camp = zn?.name ? zn.name : zn?.island ? "the private island" : night ? "the campfire" : "the friends' zone";
           setCaption(toZone && p.phase === "landed" ? "Welcome! Leave the runway by W" : toZone && p.phase === "arrive" ? `Around the ring to ${night ? "stand" : "gate"} ${zn!.myGate + 1}` : home && p.phase === "arrive" ? "Taxiing to your gate" : CAPTION[p.phase](toZone ? camp : home ? "your airport" : `${to!.a.name.split(" ")[0]}'s airport`));
         }
         drawRef.current(now / 1000);
@@ -932,7 +932,7 @@ export default function WorldMap({ airports, plane, flight, onArrived, onPick, s
           const [w, h] = [zoneAt.w * c.z, zoneAt.h * c.z];
           const names = zone.members.flatMap((m) => (m.me ? (zone.island ? ["You"] : []) : [m.name.split(" ")[0]])).sort((a, b) => Number(b === "You") - Number(a === "You"));
           const who = names.length > 3 ? `${names.slice(0, 2).join(", ")} and ${names.length - 2} more` : names.join(", ");
-          const name = zone.island ? "Private island" : night ? "Campfire" : "Friends' zone";
+          const name = zone.name ? zone.name : zone.island ? "Private island" : night ? "Campfire" : "Friends' zone";
           return (
             <button key={key} type="button" className={`world-spot${selected === key ? " on" : ""}${zone.island ? " private" : ""}`} style={{ left: pos.left - w * 0.42, top: pos.top - h * 0.42, width: w * 0.84, height: h * 0.96 }} onClick={() => onPick?.(key)} aria-label={`${name}, ${who ? `${who} there now` : "nobody there"}`}>
               <span className="world-tag">

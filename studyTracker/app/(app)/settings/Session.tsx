@@ -33,7 +33,7 @@ export default function Session({ settings }: { settings: Settings }) {
       <section className="card col" style={{ gap: 12 }}>
         <h2 style={{ margin: 0 }}>Voice messages at the campfire</h2>
         <p className="lbl" style={{ margin: 0 }}>
-          Send a message of up to {VOICE_MAX_S} seconds to everybody at the campfire or the terminal. It sounds like a real radio. It only goes to the server of this site, never to another one, and it is erased after 24 hours.
+          Send a message of up to {VOICE_MAX_S} seconds to everybody at the campfire or the terminal. It sounds like a real radio. It only goes to the server of this site, never to another one, and it is erased at midnight.
         </p>
         <label className="check">
           <input type="checkbox" checked={send} onChange={(e) => { setSend(e.target.checked); put(voice, { voiceSend: e.target.checked }); }} />

@@ -23,6 +23,8 @@ type Props = {
   baseMs: number;
   classes: BuildClass[];
   weekKey: string;
+  /** The week with the paint of my plane. */
+  seed: string;
   weekStartIso: string;
   status: "building" | "parked" | "closed";
   gate: string;
@@ -37,7 +39,7 @@ function skyFor(h: number) {
   return "dusk";
 }
 
-export default function FocusView({ baseMs, classes, weekKey, weekStartIso, status, gate, war = null }: Props) {
+export default function FocusView({ baseMs, classes, weekKey, seed, weekStartIso, status, gate, war = null }: Props) {
   const { timer, elapsed, busy, act, fly } = useTimer();
   const { friends, inZone } = useSocial();
   const router = useRouter();
@@ -73,8 +75,8 @@ export default function FocusView({ baseMs, classes, weekKey, weekStartIso, stat
 
   const target = p.targetModel ? getModel(p.targetModel, p.targetSize) : null;
   const ready = p.readyModel ? getModel(p.readyModel, 1) : null;
-  const lvT = target ? liveryFor(weekKey, target, war) : null;
-  const lvR = ready ? liveryFor(weekKey, ready, war) : null;
+  const lvT = target ? liveryFor(seed, target, war) : null;
+  const lvR = ready ? liveryFor(seed, ready, war) : null;
   const partsDone = p.parts;
 
   return (
@@ -131,7 +133,7 @@ export default function FocusView({ baseMs, classes, weekKey, weekStartIso, stat
         <div className="focus-scene">
           <div className="hangar-frame">
             <HangarCanvas
-              scene={{ status, model: p.targetModel, size: p.targetSize, parts: p.parts, pieceFrac: p.pieceFrac, ready: p.readyModel, seed: weekKey, war, panel }}
+              scene={{ status, model: p.targetModel, size: p.targetSize, parts: p.parts, pieceFrac: p.pieceFrac, ready: p.readyModel, seed, war, panel }}
               animate={active && !paused}
               settled={!!job && JSON.stringify(job) === firstJob.current}
               alt={p.next ? `Hangar: a ${p.next.name} on the assembly stand, ${p.piecesDone} of ${p.pieces} pieces done. The crane lowers the next piece as you study.` : "Hangar with the finished plane"}

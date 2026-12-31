@@ -31,20 +31,20 @@ export function takeZoneJob(): Job | null {
 
 const GUESTS = "airport.zone.guests";
 /** Remember who gets a seat until my plane takes off to the new private island. */
-export function keepGuests(names: string[]) {
+export function keepGuests(names: string[], name: string | null) {
   try {
-    sessionStorage.setItem(GUESTS, JSON.stringify(names));
+    sessionStorage.setItem(GUESTS, JSON.stringify({ guests: names, name }));
   } catch {
     /* private mode: invite them on the island */
   }
 }
-export function takeGuests(): string[] {
+export function takeGuests(): { guests?: string[]; /** The island stays, under this name. */ name?: string | null } {
   try {
-    const names = JSON.parse(sessionStorage.getItem(GUESTS) ?? "[]");
+    const names = JSON.parse(sessionStorage.getItem(GUESTS) ?? "{}");
     sessionStorage.removeItem(GUESTS);
     return names;
   } catch {
-    return [];
+    return {};
   }
 }
 
@@ -59,8 +59,8 @@ function HangarPicture() {
   return <canvas ref={ref} className="hangar-picture" aria-hidden="true" />;
 }
 
-/** Start session: alone in the hangar, with friends at their zone, or on a private island. `onPrivate`: with these guests to a new one, or (null) back to mine. */
-export default function StartChoice({ onAlone, onFriends, onPrivate, onClose }: { onAlone: () => void; onFriends: () => void; onPrivate: (guests: string[] | null) => void; onClose: () => void }) {
+/** Start session: alone in the hangar, with friends at their zone, or on a private island. `onPrivate`: with these guests to a new one, or (null) back to the one where I am. `onIsland`: to one that stays. */
+export default function StartChoice({ onAlone, onFriends, onPrivate, onIsland, onClose }: { onAlone: () => void; onFriends: () => void; onPrivate: (guests: string[] | null, name?: string | null) => void; onIsland: (island: number) => void; onClose: () => void }) {
   const { night } = useNight();
   const [places, setPlaces] = useState<Places | null>(null);
   /** Giving the seats of a private flight. */
@@ -74,7 +74,8 @@ export default function StartChoice({ onAlone, onFriends, onPrivate, onClose }: 
   }, []);
   if (seats) return <PrivateFlight onFly={onPrivate} onBack={() => setSeats(false)} onClose={onClose} />;
   const zone = places?.zone ?? null;
-  const mine = places?.islands.find((i) => i.joined) ?? null;
+  const mine = places?.islands.find((i) => i.joined && !i.name) ?? null;
+  const kept = places?.islands.filter((i) => i.name) ?? [];
   const mates = mine?.members.filter((m) => !m.me).map((m) => m.name.split(" ")[0]) ?? [];
   const there = zone?.members.filter((m) => !m.me).map((m) => m.name.split(" ")[0]) ?? [];
   return (
@@ -106,6 +107,25 @@ export default function StartChoice({ onAlone, onFriends, onPrivate, onClose }: 
           </span>
         </button>
       </div>
+      {kept.length > 0 && (
+        <div className="where-kept">
+          <span className="pass-lbl">Islands that stay</span>
+          <div>
+            {kept.map((i) => {
+              const here = i.members.filter((m) => !m.me).map((m) => m.name.split(" ")[0]);
+              return (
+                <button key={i.island} type="button" onClick={() => onIsland(i.island!)}>
+                  <b>
+                    <Padlock />
+                    {i.name}
+                  </b>
+                  <span className="lbl">{here.length ? `${nameList(here)} ${here.length === 1 ? "is" : "are"} there.` : i.joined ? "You are there alone." : i.invitedBy ? `${i.invitedBy} invites you.` : "Nobody is there now."}</span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      )}
     </Dialog>
   );
 }

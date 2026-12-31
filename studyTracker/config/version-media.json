@@ -183,5 +183,11 @@
   "4.4/invite-now.webp": [1200, 800],
   "4.4/alerts-now.webp": [1200, 800],
   "4.4/flags-now.webp": [1200, 800],
-  "4.4/transfer-now.webp": [1200, 800]
+  "4.4/transfer-now.webp": [1200, 800],
+  "4.7/paint-now.webp": [1280, 800],
+  "4.7/stickers-now.webp": [1280, 800],
+  "4.7/gate-now.webp": [1280, 800],
+  "4.7/logbook-now.webp": [1280, 800],
+  "4.7/keep-now.webp": [1280, 800],
+  "4.7/island-now.webp": [1280, 800]
 }

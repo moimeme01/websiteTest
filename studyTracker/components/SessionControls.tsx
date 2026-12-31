@@ -68,12 +68,17 @@ export function StartButton({ here = false }: { here?: boolean }) {
             keepZoneJob(where.job);
             router.push(inZone && !island ? "/zone?start=1" : "/world?zone=start");
           }}
-          onPrivate={(guests) => {
+          onIsland={(id) => {
+            setWhere(null);
+            keepZoneJob(where.job);
+            router.push(inZone && island === id ? "/zone?start=1" : `/world?zone=start&island=${id}`);
+          }}
+          onPrivate={(guests, name = null) => {
             setWhere(null);
             keepZoneJob(where.job);
             // Without guests: back to the private island where my plane is.
             if (!guests) return router.push("/zone?start=1");
-            keepGuests(guests);
+            keepGuests(guests, name);
             router.push("/world?zone=start&island=new");
           }}
         />

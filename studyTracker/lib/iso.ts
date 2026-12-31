@@ -12,7 +12,10 @@
 
 import { PLANE_MODELS, findModel, type PlaneModel } from "@/config/plane-models";
 import { PLANE_CLASSES } from "@/config/planes";
-import { liveryFor, type Livery, type LogoShape } from "@/config/airlines";
+import { liveryFor, type Livery } from "@/config/airlines";
+import { stickerArt } from "@/config/stickers";
+import { splitSeed } from "./paint";
+import { drawSticker } from "./skin";
 import type { WarTag } from "./war";
 
 /** Find a model by id; falls back to the first model of the class with that size. */
@@ -32,6 +35,8 @@ export function getModel(id: string | null | undefined, size: number): PlaneMode
 
 export type IsoWeek = {
   key: string;
+  /** The week with the paint of its plane, see lib/paint.ts. Default: `key`. */
+  seed?: string;
   code: string;
   status: "future" | "unopened" | "building" | "parked" | "wreck";
   size: number;
@@ -142,6 +147,8 @@ export class Iso {
   constructor(public ctx: CanvasRenderingContext2D, public ox: number, public oy: number, public k = 1) {}
   /** Set: remembers the box around everything it draws. */
   seen: { x0: number; y0: number; x1: number; y1: number } | null = null;
+  /** For big smooth pictures: closes the hair lines between two pieces, and round parts get more pieces. */
+  smooth = false;
   /** Camera turn around a vertical axis at (rcx, rcy), in radians. Keep it within ±0.7. */
   rot = 0;
   rcx = 0;
@@ -159,7 +166,9 @@ export class Iso {
   }
   /** Same camera on another canvas / origin. */
   like(ctx: CanvasRenderingContext2D, ox = this.ox, oy = this.oy) {
-    return new Iso(ctx, ox, oy, this.k).turn(this.rot, this.rcx, this.rcy);
+    const s = new Iso(ctx, ox, oy, this.k).turn(this.rot, this.rcx, this.rcy);
+    s.smooth = this.smooth;
+    return s;
   }
   /** A world direction as seen after the camera turn (for face culling). */
   dir(nx: number, ny: number): P2 {
@@ -188,6 +197,12 @@ export class Iso {
     c.closePath();
     c.fillStyle = rgb(fill);
     c.fill();
+    if (this.smooth) {
+      c.lineWidth = 0.8;
+      c.lineJoin = "round";
+      c.strokeStyle = c.fillStyle;
+      c.stroke();
+    }
   }
   flat(pts: P2[], z: number, fill: RGB) {
     this.poly(pts.map(([x, y]) => [x, y, z]), fill);
@@ -440,22 +455,16 @@ export function drawText(ctx: CanvasRenderingContext2D, text: string, cx: number
   });
 }
 
-/** A logo stamped in canvas pixels, centred on (cx, cy), about `r` pixels across. */
-export function drawLogo(ctx: CanvasRenderingContext2D, shape: LogoShape, cx: number, cy: number, r: number, color: RGB) {
-  ctx.fillStyle = rgb(color);
-  const R = Math.max(1, Math.round(r));
-  for (let y = -R; y <= R; y++)
-    for (let x = -R; x <= R; x++) {
-      const d = Math.hypot(x, y);
-      let on = false;
-      if (shape === "disc") on = d <= R;
-      else if (shape === "ring") on = d <= R && d >= R - Math.max(1, R * 0.45);
-      else if (shape === "diamond") on = Math.abs(x) + Math.abs(y) <= R;
-      else if (shape === "bars") on = Math.abs(y) <= R && (Math.round(y + R) % 3 !== 2) && Math.abs(x) <= R - Math.abs(y) * 0.3;
-      else if (shape === "star") on = Math.abs(x) * Math.abs(y) <= R * 0.35 && d <= R;
-      else if (shape === "bird") on = Math.abs(y + Math.abs(x) * 0.6 - R * 0.2) <= Math.max(0.6, R * 0.25) && Math.abs(x) <= R;
-      if (on) ctx.fillRect(Math.round(cx + x), Math.round(cy + y), 1, 1);
-    }
+/** A logo of config/stickers.ts centred on (cx, cy), about `r` pixels to each side. Its first colour is `color`. */
+export function drawLogo(ctx: CanvasRenderingContext2D, id: string, cx: number, cy: number, r: number, color: RGB) {
+  const art = stickerArt(id);
+  if (!art) return;
+  ctx.save();
+  ctx.translate(cx, cy);
+  ctx.scale(r / 50, r / 50);
+  const c = `#${color.map((v) => v.toString(16).padStart(2, "0")).join("")}`;
+  drawSticker(ctx, { a: id, c: [c, ...art.colors.slice(1)], e: 0 });
+  ctx.restore();
 }
 
 /* ---------- Plane drawing ---------- */
@@ -1069,7 +1078,7 @@ function drawIsland(canvas: HTMLCanvasElement, model: IsoModel, k: number, opts:
             else if (w.size > 0) {
               const m = getModel(w.model, w.size);
               // This week's gate shows the plane reached so far, finished and painted.
-              drawPlaneOutlined(sp, px, py, ga, m, { livery: liveryFor(w.key, m, w.war) });
+              drawPlaneOutlined(sp, px, py, ga, m, { livery: liveryFor(w.seed ?? w.key, m, w.war) });
             } else if (w.status === "building") {
               drawCone(s, cxp - 1.5, cyp, 1.6);
               drawCone(s, cxp + 1.5, cyp, 1.6);
@@ -1148,18 +1157,20 @@ export const THUMB_H = 150;
 
 /** Draw one model alone, at a fixed scale so bigger planes look bigger. */
 export function renderPlaneThumb(canvas: HTMLCanvasElement, modelId: string, seed = "hangar", scale = 1, war: WarTag | null = null, /** The nose to the left, and a closer look. */ close = false) {
-  hiResRender(canvas, THUMB_W, THUMB_H, scale, (base) => drawPlaneThumb(base, modelId, seed, war, close));
+  // A chosen paint has more to see: twice as fine.
+  const fine = splitSeed(seed).paint ? 2 : 1;
+  hiResRender(canvas, THUMB_W * fine, THUMB_H * fine, Math.max(1, scale / fine), (base) => drawPlaneThumb(base, modelId, seed, war, close, fine));
 }
 
-function drawPlaneThumb(canvas: HTMLCanvasElement, modelId: string, seed: string, war: WarTag | null, close: boolean) {
+function drawPlaneThumb(canvas: HTMLCanvasElement, modelId: string, seed: string, war: WarTag | null, close: boolean, fine: number) {
   const ctx = canvas.getContext("2d")!;
-  ctx.clearRect(0, 0, THUMB_W, THUMB_H);
+  ctx.clearRect(0, 0, THUMB_W * fine, THUMB_H * fine);
   const m = getModel(modelId, 1);
-  const k = (close ? 18.5 : 14) / (1 + m.length / 14);
-  const s = new Iso(ctx, THUMB_W / 2, THUMB_H / 2 + 8, k);
+  const k = ((close ? 18.5 : 14) * fine) / (1 + m.length / 14);
+  const s = new Iso(ctx, (THUMB_W / 2) * fine, (THUMB_H / 2 + 8) * fine, k);
   const ang = Math.PI * (close ? -0.2 : 0.7);
   const d: P2 = [Math.cos(ang), Math.sin(ang)];
   const mid = m.length * 0.45;
   drawPlaneOutlined(s, -d[0] * mid, -d[1] * mid, ang, m, { livery: liveryFor(seed, m, war) });
-  snapAlpha(ctx, THUMB_W, THUMB_H);
+  snapAlpha(ctx, THUMB_W * fine, THUMB_H * fine);
 }

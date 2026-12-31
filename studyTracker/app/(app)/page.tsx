@@ -143,6 +143,8 @@ export default async function DashboardPage() {
             baseMs={s.plane.hoursMs}
             classes={s.plane.classes}
             weekKey={s.plane.weekKey}
+            seed={s.plane.seed}
+            paint={s.plane.paint}
             weekStartIso={s.plane.weekStartIso}
             status={s.plane.status}
             daysLeft={s.plane.daysLeft}

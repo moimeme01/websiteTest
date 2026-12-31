@@ -59,12 +59,21 @@ function BreakBadge() {
 /** What is written over a plane. */
 function Plate({ m, status, says, speaks, edit }: { m: ZoneMember; status: Status; says?: { id: number; text: string }; speaks: Speaks | null; /** My plane during a session: choose or change the course. */ edit?: CourseEdit }) {
   const arrival = useArrival(status.reached, m.arrived && (status.kind === "studying" || status.kind === "break"));
+  /** Hangs under the name. */
+  const user = (
+    <span className="plate-user" style={{ background: cssAt(m.gate) }}>
+      @{m.username}
+    </span>
+  );
   if (m.air === "waiting")
     return (
-      <span className="plate">
-        <b style={{ background: cssAt(m.gate) }}>{m.name.split(" ")[0]}</b>
-        <span className="st">{m.line === 1 ? "Lands next" : `Waits to land · ${m.line}`}</span>
-      </span>
+      <>
+        <span className="plate">
+          <b style={{ background: cssAt(m.gate) }}>{m.name.split(" ")[0]}</b>
+          <span className="st">{m.line === 1 ? "Lands next" : `Waits to land · ${m.line}`}</span>
+        </span>
+        {user}
+      </>
     );
   const active = status.kind === "studying" || status.kind === "break";
   return (
@@ -99,6 +108,7 @@ function Plate({ m, status, says, speaks, edit }: { m: ZoneMember; status: Statu
         <span className={`st ${status.kind}`}>{m.rest && !active ? <RestLeft rest={m.rest} /> : active ? <>{status.kind === "break" && "Break · "}<LiveTimer status={status} /></> : m.me ? "Ready" : "Not studying"}</span>
         {active && <AirportSign reached={status.reached} />}
       </span>
+      {user}
       {edit && <button type="button" className="zone-hit" data-pass-toggle aria-haspopup="dialog" aria-expanded={edit.open} aria-label={status.course ? `Studying ${status.course}. Change the course` : "Choose a course"} title={status.course ? "Change the course" : undefined} onClick={edit.toggle} />}
     </>
   );

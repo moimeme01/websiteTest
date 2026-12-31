@@ -448,7 +448,7 @@ function drawHall(canvas: HTMLCanvasElement, scene: DeskScene, t: number) {
     s.cube(x + 0.5, 7.9, x + 0.6, 8, z, z + 0.35, INK);
     s.cube(x, 7.88, x + 1.15, 8.0, z + 0.3, z + 1.1, [56, 60, 74]);
     quadX(s, x + 0.06, x + 1.09, 8.01, z + 0.36, z + 1.04, [72, 78, 94]);
-    drawLogo(ctx, "disc", ...s.p(x + 0.58, 8.02, z + 0.7), 1, YELLOW);
+    drawLogo(ctx, "circle", ...s.p(x + 0.58, 8.02, z + 0.7), 1, YELLOW);
   };
   monitor(9.4);
   monitor(15.2);

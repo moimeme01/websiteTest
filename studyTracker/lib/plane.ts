@@ -25,6 +25,7 @@
  */
 import type { PlaneModel } from "@/config/plane-models";
 import { liveryFor } from "@/config/airlines";
+import { drawBodySkin, drawFinSkin, drawWingSkin } from "./skin";
 import { C, Iso, PART_COUNT, drawLogo, drawText, frame, hex, mix, shade, textSize, type P2, type PlaneOpts, type PlanePart, type RGB } from "./iso";
 
 type P3 = [number, number, number];
@@ -313,6 +314,7 @@ function slab(s: Iso, c: P2[], zb: number[], th: number[], col: RGB) {
  * `halfW(a, z)` gives the half-width of the tube at that point.
  */
 function tube(s: Iso, f: ReturnType<typeof frame>, as: number[], b: number, z0: number, z1: number, n: number, halfW: (a: number, z: number) => number, color: (zFrac: number) => RGB) {
+  if (s.smooth) n *= 3;
   for (let i = 0; i < n; i++) {
     const zl0 = z0 + ((z1 - z0) * i) / n;
     const zl1 = z0 + ((z1 - z0) * (i + 1)) / n;
@@ -426,6 +428,17 @@ export function drawPlane(s: Iso, nx: number, ny: number, ang: number, m: PlaneM
   const W = m.wing;
   const E = m.engines;
 
+  /** The chosen paint, once the plane is painted. From far away its plain colours are enough. */
+  const skin = painted && !lv.mil && k >= 2.4 ? lv.skin : undefined;
+  /** A lighter or darker place on the skin. */
+  const tone = (dark: number, draw: (c: RGB) => void) => {
+    const { smooth } = s;
+    s.smooth = false;
+    s.ctx.globalAlpha = Math.abs(dark);
+    draw(dark > 0 ? [0, 0, 0] : [255, 255, 255]);
+    s.ctx.globalAlpha = 1;
+    s.smooth = smooth;
+  };
   const P = opts.building
     ? { body: [246, 206, 156] as RGB, belly: [228, 182, 130] as RGB, stripe: [200, 150, 100] as RGB, stripe2: [200, 150, 100] as RGB, fin: [240, 180, 100] as RGB, engine: [214, 160, 110] as RGB, wing: [236, 196, 146] as RGB }
     : painted
@@ -435,8 +448,8 @@ export function drawPlane(s: Iso, nx: number, ny: number, ang: number, m: PlaneM
           stripe: hex(lv.colors.stripe),
           stripe2: hex(lv.colors.stripe2),
           fin: hex(lv.colors.fin),
-          engine: m.colors.engine ? hex(m.colors.engine) : light ? hex(lv.colors.body) : mix(hex(lv.colors.body), [168, 174, 184], 0.6),
-          wing: light ? hex(lv.colors.body) : mix(hex(lv.colors.body), [196, 200, 206], 0.55),
+          engine: lv.skin ? hex(lv.skin.engines.c) : m.colors.engine ? hex(m.colors.engine) : light ? hex(lv.colors.body) : mix(hex(lv.colors.body), [168, 174, 184], 0.6),
+          wing: lv.skin ? hex(lv.skin.wings.c) : light ? hex(lv.colors.body) : mix(hex(lv.colors.body), [196, 200, 206], 0.55),
         }
       : { body: C.primer, belly: C.primerD, stripe: C.primerD, stripe2: C.primerD, fin: C.primer, engine: [150, 156, 166] as RGB, wing: shade(C.primer, 0.95) };
   const pr = (pts: P2[], za: number, zb: number, c: RGB) => s.prism(pts, za, zb, c, shade(c, 0.84), shade(c, 0.66));
@@ -529,6 +542,7 @@ export function drawPlane(s: Iso, nx: number, ny: number, ang: number, m: PlaneM
     const zt = G.wingZ(W.span);
     const thT = G.thRoot * 0.45;
     slab(s, wingHalf(sg), [zr, zt, zt, zr], [G.thRoot, thT, thT, G.thRoot], P.wing);
+    if (skin) drawWingSkin(s, f, m, G, skin, sg, wingHalf(sg), (b) => G.wingZ(b) + G.thRoot + (thT - G.thRoot) * Math.min(1, b / W.span));
     // Flaps and ailerons along the trailing edge, a lighter leading-edge slat.
     const lerpP = (p: P2, q: P2, t: number): P2 => [p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t];
     const te0 = f.at(G.aw + W.chord, sg * Math.min(fw, W.span * 0.15));
@@ -541,10 +555,14 @@ export function drawPlane(s: Iso, nx: number, ny: number, ang: number, m: PlaneM
       return G.wingZ(lb) + G.thRoot + (thT - G.thRoot) * t + 0.01;
     };
     const flap = [te0, te1, lerpP(te1, le1, 0.28), lerpP(te0, le0, 0.24)];
-    s.poly(flap.map((q) => [q[0], q[1], zAtP(q)] as P3), shade(P.wing, 0.88));
+    const flapTop = flap.map((q) => [q[0], q[1], zAtP(q)] as P3);
+    if (skin) tone(0.13, (c) => s.poly(flapTop, c));
+    else s.poly(flapTop, shade(P.wing, 0.88));
     if (!light) {
       const slat = [le0, le1, lerpP(le1, te1, 0.1), lerpP(le0, te0, 0.08)];
-      s.poly(slat.map((q) => [q[0], q[1], zAtP(q)] as P3), mix(P.wing, [255, 255, 255], 0.25));
+      const slatTop = slat.map((q) => [q[0], q[1], zAtP(q)] as P3);
+      if (skin) tone(-0.25, (c) => s.poly(slatTop, c));
+      else s.poly(slatTop, mix(P.wing, [255, 255, 255], 0.25));
       // Flap track fairings.
       if (k >= 5) for (const t of [0.3, 0.55, 0.78]) {
         const q = lerpP(te0, te1, t);
@@ -561,6 +579,7 @@ export function drawPlane(s: Iso, nx: number, ny: number, ang: number, m: PlaneM
     if (W.biplane) {
       const zU = z0 + fh + 0.85;
       slab(s, wingHalf(sg), [zU, zU, zU, zU], [0.18, 0.18, 0.18, 0.18], P.wing);
+      if (skin) drawWingSkin(s, f, m, G, skin, sg, wingHalf(sg), () => zU + 0.18);
       for (const t of [0.15, 0.7]) {
         const [x, y] = f.at(G.aw + W.chord * t, sg * W.span * 0.65);
         s.cube(x - 0.06, y - 0.06, x + 0.06, y + 0.06, zr + 0.1, zU, [90, 90, 90]);
@@ -582,7 +601,10 @@ export function drawPlane(s: Iso, nx: number, ny: number, ang: number, m: PlaneM
       const d = Math.abs(z - e.zc) / r;
       return d >= 1 ? 0 : r * Math.sqrt(1 - d * d);
     };
-    tube(s, f, as, e.b, e.zc - e.r, e.zc + e.r, Math.max(3, Math.min(6, Math.round((e.r * 2 * k) / 3))), halfW, (t) => (t > 0.75 ? mix(P.engine, [255, 255, 255], 0.25) : t < 0.25 ? shade(P.engine, 0.78) : P.engine));
+    tube(s, f, as, e.b, e.zc - e.r, e.zc + e.r, Math.max(3, Math.min(6, Math.round((e.r * 2 * k) / 3))), halfW, (t) => {
+      const c = skin?.engines.c2 ? mix(P.engine, hex(skin.engines.c2), t) : P.engine;
+      return t > 0.75 ? mix(c, [255, 255, 255], 0.25) : t < 0.25 ? shade(c, 0.78) : c;
+    });
     if (e.kind !== "prop" && k >= 4) {
       // Polished intake lip.
       const lip = (a: number, z: number) => (a <= e.a0 + len * 0.12 ? halfW(a, z) * 1.01 : 0);
@@ -704,11 +726,13 @@ export function drawPlane(s: Iso, nx: number, ny: number, ang: number, m: PlaneM
     quad([P3(rootLE, bN, zr), P3(rootTE, bN, zr), P3(tipTE, bN, zt), P3(tipLE, bN, zt)], P.fin);
     // Dorsal fillet running into the fin.
     quad([P3(rootLE - F.chord * 0.45, bN * 0.8, zr), P3(rootLE + 0.1, bN, zr), P3(rootLE + F.sweep * 0.25, bN, zr + F.h * 0.25)], P.fin);
+    if (skin) drawFinSkin(s, m, G, skin, near, [P3(rootLE - F.chord * 0.45, bN, zr), P3(rootLE + F.sweep * 0.25, bN, zr + F.h * 0.25), P3(tipLE, bN, zt), P3(tipTE, bN, zt), P3(rootTE, bN, zr)], (a, z) => P3(a, bN, z));
     if (k >= 4) {
       const rt = 0.3;
-      quad([P3(rootTE - F.chord * rt, bN * 1.01, zr + 0.1), P3(rootTE - F.chord * rt + 0.05, bN * 1.01, zr + 0.1), P3(tipTE - F.tipChord * rt + 0.05, bN * 1.01, zt - 0.05), P3(tipTE - F.tipChord * rt, bN * 1.01, zt - 0.05)], shade(P.fin, 0.8));
+      if (skin) tone(0.14, (c) => quad([P3(rootTE - F.chord * rt, bN * 1.01, zr + 0.1), P3(rootTE, bN * 1.01, zr + 0.1), P3(tipTE, bN * 1.01, zt - 0.05), P3(tipTE - F.tipChord * rt, bN * 1.01, zt - 0.05)], c));
+      else quad([P3(rootTE - F.chord * rt, bN * 1.01, zr + 0.1), P3(rootTE - F.chord * rt + 0.05, bN * 1.01, zr + 0.1), P3(tipTE - F.tipChord * rt + 0.05, bN * 1.01, zt - 0.05), P3(tipTE - F.tipChord * rt, bN * 1.01, zt - 0.05)], shade(P.fin, 0.8));
     }
-    if (painted && k >= 3 && logo) {
+    if (painted && !skin && k >= 3 && logo) {
       if (lv.mil) {
         // Fin flash: the flag, painted on the fin itself. `u` 0–1 from its front edge to the rudder, `v` 0–1 up.
         const on = (u: number, v: number): P3 => {
@@ -723,7 +747,7 @@ export function drawPlane(s: Iso, nx: number, ny: number, ang: number, m: PlaneM
         });
       } else {
         const [x, y] = s.p(...f.at((rootLE + rootTE + tipLE + tipTE) / 4 - F.chord * 0.08, fb + bN * 1.05), zr + F.h * 0.45);
-        drawLogo(s.ctx, lv.airline.logo, x, y, Math.max(1, F.h * k * 0.17), hex(lv.colors.logo));
+        drawLogo(s.ctx, lv.airline.logo, x, y, Math.max(1.5, F.h * k * 0.23), hex(lv.colors.logo));
       }
     }
     if (k >= 2 && !m.military) {
@@ -735,6 +759,7 @@ export function drawPlane(s: Iso, nx: number, ny: number, ang: number, m: PlaneM
   /* ---- Fuselage ---- */
   const drawBody = () => {
     if (bodyEnd <= 0 || !want("body")) return;
+    if (skin) return drawBodySkin(s, f, m, G, skin, near, lv.registration);
     const as = samples.filter((a) => a < bodyEnd - 0.01).concat([bodyEnd]);
     const n = Math.max(4, Math.min(11, Math.round((fh * k) / 2.6)));
     tube(s, f, as, 0, z0, z0 + fh + G.P.humpH, n + (G.P.humpH > 0 ? 3 : 0), hw, (t) => {
@@ -766,7 +791,7 @@ export function drawPlane(s: Iso, nx: number, ny: number, ang: number, m: PlaneM
   const drawPaint = () => {
     if (bodyEnd <= 0 || opts.building || !want("body")) return;
     const zz = (t: number) => z0 + fh * t;
-    if (painted && !lv.mil) {
+    if (painted && !lv.mil && !skin) {
       const c0 = dd ? 0.24 : light ? 0.42 : 0.38;
       band(nose * 0.4, L - G.P.tailT * 0.25, zz(c0), zz(c0 + 0.07), P.stripe);
       band(nose * 0.7, L - G.P.tailT * 0.4, zz(c0 + 0.07), zz(c0 + 0.11), P.stripe2);
@@ -811,19 +836,31 @@ export function drawPlane(s: Iso, nx: number, ny: number, ang: number, m: PlaneM
       // Doors (same spots as the gate uses), overwing exits on narrowbodies.
       if (k >= 5 && !light && !m.fighter && (m.windows !== false || m.military)) {
         for (const d of planeDoors(m).all) {
+          if (skin) {
+            tone(0.38, (c) => {
+              rect(d.a - 0.2, d.a - 0.16, d.sill, d.top, c);
+              rect(d.a + 0.16, d.a + 0.2, d.sill, d.top, c);
+              rect(d.a - 0.16, d.a + 0.16, d.top - 0.05, d.top, c);
+              rect(d.a - 0.16, d.a + 0.16, d.sill, d.sill + 0.05, c);
+            });
+            tone(-0.12, (c) => rect(d.a - 0.16, d.a + 0.16, d.sill + 0.05, d.top - 0.05, c));
+            continue;
+          }
           rect(d.a - 0.22, d.a + 0.22, d.sill, d.top, shade(P.body, 0.68));
           rect(d.a - 0.16, d.a + 0.16, d.sill + 0.05, d.top - 0.05, mix(P.body, [255, 255, 255], 0.15));
           rect(d.a + 0.06, d.a + 0.12, d.sill + (d.top - d.sill) * 0.45, d.sill + (d.top - d.sill) * 0.52, shade(P.body, 0.6));
         }
-        if (!isWide(m)) for (const a of [L * 0.385, L * 0.415]) rect(a - 0.1, a + 0.1, zz(0.5), zz(0.72), shade(P.body, 0.75));
+        if (!isWide(m)) for (const a of [L * 0.385, L * 0.415]) skin ? tone(0.2, (c) => rect(a - 0.1, a + 0.1, zz(0.5), zz(0.72), c)) : rect(a - 0.1, a + 0.1, zz(0.5), zz(0.72), shade(P.body, 0.75));
       } else if (k >= 5 && light && !m.canopy) {
         const d = planeDoors(m).main[0];
-        rect(d.a - 0.35, d.a + 0.35, d.sill + 0.05, d.top - 0.05, shade(P.body, 0.75));
+        if (skin) tone(0.2, (c) => rect(d.a - 0.35, d.a + 0.35, d.sill + 0.05, d.top - 0.05, c));
+        else rect(d.a - 0.35, d.a + 0.35, d.sill + 0.05, d.top - 0.05, shade(P.body, 0.75));
       }
       if (!light && !m.fighter && k >= 6) {
         // Cargo door outline low on the body, and the belly antenna.
         const cg = planeDoors(m).cargo;
-        rect(cg.fwd - 0.3, cg.fwd + 0.3, zz(0.1), zz(0.32), shade(P.belly, 0.78));
+        if (skin) tone(0.2, (c) => rect(cg.fwd - 0.3, cg.fwd + 0.3, zz(0.1), zz(0.32), c));
+        else rect(cg.fwd - 0.3, cg.fwd + 0.3, zz(0.1), zz(0.32), shade(P.belly, 0.78));
       }
     }
     if (painted && has(4) && !opts.only && !opts.noText) {
@@ -837,7 +874,7 @@ export function drawPlane(s: Iso, nx: number, ny: number, ang: number, m: PlaneM
       if (Math.abs(dx) > 8) {
         const g = Math.max(1, Math.floor((sideH * 0.22) / 5));
         const rs = textSize(lv.registration, g);
-        if (rs.w < lenPx * 0.3 && rs.h <= sideH * 0.35) {
+        if (!(skin && k >= 14) && rs.w < lenPx * 0.3 && rs.h <= sideH * 0.35) {
           const aR = L - G.P.tailT * 0.55 - (rs.w / 2 / Math.max(1, lenPx)) * L * 0.4;
           const zR = zz(dd ? 0.18 : light ? 0.55 : 0.26);
           const [x, y] = s.p(...surf(aR, zR, 0.03), zR);
@@ -845,7 +882,7 @@ export function drawPlane(s: Iso, nx: number, ny: number, ang: number, m: PlaneM
         }
         const g2 = Math.max(1, Math.floor((sideH * 0.28) / 5));
         const ts = textSize(lv.airline.short, g2);
-        if (!light && ts.w < lenPx * 0.5 && ts.h <= sideH * 0.3) {
+        if (!skin && !light && ts.w < lenPx * 0.5 && ts.h <= sideH * 0.3) {
           const zT = zz(dd ? 0.93 : 0.84);
           const [x, y] = s.p(...surf(L * 0.4, zT, 0.03), zT);
           drawText(s.ctx, lv.airline.short, x, y, hex(lv.colors.text), g2, slope);

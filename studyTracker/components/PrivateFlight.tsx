@@ -10,9 +10,12 @@ const STATE = { studying: "Studying", break: "On a break", online: "Online", awa
 const first = (name: string) => name.split(" ")[0];
 
 /** The boarding pass of a private flight: give a seat to each friend who may come. */
-export default function PrivateFlight({ onFly, onBack, onClose }: { onFly: (guests: string[]) => void; onBack: () => void; onClose: () => void }) {
+export default function PrivateFlight({ onFly, onBack, onClose }: { onFly: (guests: string[], name: string | null) => void; onBack: () => void; onClose: () => void }) {
   const [list, setList] = useState<Invitable[] | null>(null);
   const [guests, setGuests] = useState<Invitable[]>([]);
+  /** It stays, under this name. */
+  const [stays, setStays] = useState(false);
+  const [name, setName] = useState("");
   const [error, setError] = useState("");
   useEffect(() => {
     api<{ friends: Invitable[] }>("/api/zone?friends=all").then((r) => setList([...r.friends].sort((a, b) => Number(a.demo) - Number(b.demo))), (e: Error) => setError(e.message));
@@ -69,7 +72,17 @@ export default function PrivateFlight({ onFly, onBack, onClose }: { onFly: (gues
               );
             })}
           </div>
-          <p className="lbl">They get the invitation when you take off. Only they see the island.</p>
+          <button type="button" className="flight-stay" role="checkbox" aria-checked={stays} onClick={() => setStays(!stays)}>
+            <span className="tick" aria-hidden="true">
+              {stays && "✓"}
+            </span>
+            <span>
+              <b>Keep this island</b>
+              It stays when everybody has left.
+            </span>
+          </button>
+          {stays && <input className="in" autoFocus value={name} maxLength={24} onChange={(e) => setName(e.target.value)} placeholder="Name of the island" aria-label="Name of the island" />}
+          <p className="lbl">{stays ? "You invite a friend once. After that they fly there when they like. The island has its own logbook." : "They get the invitation when you take off. Only they see the island."}</p>
           {error && (
             <p className="error" role="alert">
               {error}
@@ -79,7 +92,7 @@ export default function PrivateFlight({ onFly, onBack, onClose }: { onFly: (gues
             <button type="button" className="btn ghost" onClick={onBack}>
               Back
             </button>
-            <button type="button" className="btn go" disabled={!guests.length} onClick={() => onFly(guests.map((g) => g.username))}>
+            <button type="button" className="btn go" disabled={stays ? !name.trim() : !guests.length} onClick={() => onFly(guests.map((g) => g.username), stays ? name.trim() : null)}>
               Take off
             </button>
           </div>

@@ -26,7 +26,7 @@ export async function GET(req: Request) {
 /**
  *  - `depart: true`: my plane takes off to the zone, and its gate is kept.
  *    `island`: which one. A number is a private island, null the friends' zone,
- *    and "new" makes a private island and invites the friends in `guests`.
+ *    and "new" makes a private island and invites the friends in `guests`. With a `name` it stays.
  *  - `parked: true`: my plane lands there (`island`: as above).
  *  - `stay: true`: it is still there. The page says so every few seconds.
  *  - `land: true`: it is near and wants to land. `clear` in the answer: it may.
@@ -65,7 +65,7 @@ export async function POST(req: Request) {
     else if (b.lounge) startBreak(user, b.lounge);
     else if (b.longer) longerBreak(user, b.longer);
     else if (b.leave) leaveZone(user.id);
-    else if (b.depart && b.island === "new") flyPrivate(user, b.guests);
+    else if (b.depart && b.island === "new") flyPrivate(user, b.guests, b.name);
     else if (b.depart || b.parked || b.stay) joinZone(user, !b.depart, !!b.stay, b.island === null || Number.isInteger(b.island) ? b.island : undefined);
     if (b.text !== undefined) sayAtZone(user, b.text);
     return ok({ ...zoneState(user.id), chat: zoneChat(user) });

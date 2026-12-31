@@ -12,11 +12,13 @@ import { getYear, type AirportWeek, type AirportYear } from "./airport";
 import { toIsoModel } from "./model";
 import { demoReply, refreshDemo } from "./demo";
 import { dayKey, startOfDay, weekStart } from "./time";
+import { paintOf, seedOf } from "./paint";
 import type { IsoModel } from "./iso";
 import type { WarTag } from "./war";
 import { voicesFor, type VoiceMessage } from "./voice";
 import { invitesFor, type ZoneInvite } from "./zone-invites";
 import { meetingsOf, type Meetings } from "./meetings";
+import { keptIsland } from "./private-islands";
 import { askedWhere, inZone, islandOf, keepAtZone, leaveZone, myRest, type Rest } from "./friends-zone";
 
 /** Someone's plane of the week, ready for the gate scene. */
@@ -67,6 +69,12 @@ export function statusOf(u: User): Status {
   return { kind: online ? "online" : "away", course: null, color: null, activity: null, ms: null, seen: u.last_seen_at };
 }
 
+/** No terminal is open this week: the paint counts all the same. */
+const thisWeekSeed = (uid: number) => {
+  const week = dayKey(weekStart(new Date()));
+  return seedOf(week, paintOf(week, getSettings(uid).paints));
+};
+
 function gatePlane(uid: number, year: AirportYear): GatePlane {
   const cls = planeClasses(getSettings(uid));
   const cur = year.current;
@@ -74,7 +82,7 @@ function gatePlane(uid: number, year: AirportYear): GatePlane {
   const pick = (w: AirportWeek | null | undefined) => ({
     model: w?.modelId ?? null,
     tier: w?.modelId ? cls.findIndex((c) => c.id === w.planeId) : -1,
-    seed: w?.key ?? dayKey(weekStart(new Date())),
+    seed: w?.seed ?? thisWeekSeed(uid),
     paint: w?.war ?? null,
     className: w?.modelId ? w.planeName : null,
     modelName: w?.modelName ?? null,
@@ -92,7 +100,7 @@ export function travelPlane(uid: number, year = getYear(uid)): GatePlane {
   const last = [...year.weeks].reverse().find((w) => w.modelId);
   if (last) {
     const tier = planeClasses(getSettings(uid)).findIndex((c) => c.id === last.planeId);
-    return { ...p, model: last.modelId, tier, seed: last.key, paint: last.war, className: last.planeName, modelName: last.modelName };
+    return { ...p, model: last.modelId, tier, seed: last.seed, paint: last.war, className: last.planeName, modelName: last.modelName };
   }
   return { ...p, model: "cub", tier: 0, paint: null, className: "Club plane", modelName: "Borrowed Cub" };
 }
@@ -345,11 +353,13 @@ export function visitsTo(uid: number): Visit[] {
 }
 
 /** What every page checks now and then: requests, planes parked at my gate, planes on their way to it, and friends who study. */
-export function pulse(uid: number): { /** Friends with an account, example ones included. */ friends: number; /** My plane is at the friends' zone or on a private island. */ inZone: boolean; /** Which private island (null: none). */ island: number | null; /** Voice messages sent there, while my plane is there. */ voices: VoiceMessage[]; requests: number; visitors: Visitor[]; incoming: Person[]; visits: Visit[]; /** Invitations to the friends' zone. */ invites: ZoneInvite[]; /** Places to meet, see lib/meetings.ts. */ meetings: Meetings; /** My break in the lounge. */ /** My session ended there: the question where to go now, and its end. */ where: Rest | null; rest: Rest | null; studying: StudyStart[] } {
+export function pulse(uid: number): { /** Friends with an account, example ones included. */ friends: number; /** My plane is at the friends' zone or on a private island. */ inZone: boolean; /** Which private island (null: none). */ island: number | null; /** Its name, when it is one that stays, and if it is mine. */ kept: { name: string; mine: boolean } | null; /** Voice messages sent there, while my plane is there. */ voices: VoiceMessage[]; requests: number; visitors: Visitor[]; incoming: Person[]; visits: Visit[]; /** Invitations to the friends' zone. */ invites: ZoneInvite[]; /** Places to meet, see lib/meetings.ts. */ meetings: Meetings; /** My break in the lounge. */ /** My session ended there: the question where to go now, and its end. */ where: Rest | null; rest: Rest | null; studying: StudyStart[] } {
   const n = (db().prepare("SELECT COUNT(*) n FROM friendships f JOIN users u ON u.id = f.from_id WHERE f.to_id = ? AND f.accepted = 0 AND u.disabled = 0").get(uid) as { n: number }).n;
   const incoming = guestsOf(uid, false).map((u) => ({ username: u.username, name: u.name, demo: !!u.is_demo }));
   const friends = (db().prepare(`SELECT COUNT(*) n FROM friendships f JOIN users u ON u.id = CASE WHEN f.from_id = @uid THEN f.to_id ELSE f.from_id END WHERE f.accepted = 1 AND (f.from_id = @uid OR f.to_id = @uid) AND u.disabled = 0 AND ${visibleUser()}`).get({ uid }) as { n: number }).n;
   const zone = inZone(uid);
   if (zone) keepAtZone(uid);
-  return { friends, inZone: zone, island: zone ? islandOf(uid) : null, voices: zone ? voicesFor(uid) : [], requests: n, incoming, visits: visitsTo(uid), invites: invitesFor(uid), meetings: meetingsOf(uid), rest: zone ? myRest(uid) : null, where: zone ? askedWhere(uid) : null, studying: studyStarts(uid), visitors: visitorsOf(uid).map((u) => ({ username: u.username, name: u.name, demo: !!u.is_demo, plane: travelPlane(u.id), status: statusOf(u) })) };
+  const island = zone ? islandOf(uid) : null;
+  const named = island ? keptIsland(island) : null;
+  return { friends, inZone: zone, island, kept: named && { name: named.name, mine: named.owner === uid }, voices: zone ? voicesFor(uid) : [], requests: n, incoming, visits: visitsTo(uid), invites: invitesFor(uid), meetings: meetingsOf(uid), rest: zone ? myRest(uid) : null, where: zone ? askedWhere(uid) : null, studying: studyStarts(uid), visitors: visitorsOf(uid).map((u) => ({ username: u.username, name: u.name, demo: !!u.is_demo, plane: travelPlane(u.id), status: statusOf(u) })) };
 }

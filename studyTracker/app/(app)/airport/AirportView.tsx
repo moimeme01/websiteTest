@@ -54,7 +54,7 @@ export default function AirportView({ year, model, island, years, classes }: Pro
   for (const w of year.weeks)
     if (w.modelId && (w.status === "parked" || w.status === "building")) {
       collected.set(w.modelId, (collected.get(w.modelId) ?? 0) + 1);
-      lastWeek.set(w.modelId, w.key);
+      lastWeek.set(w.modelId, w.seed);
       lastWar.set(w.modelId, w.war ?? null);
     }
   // The current week is on the board too, at the top, still boarding.
@@ -331,7 +331,7 @@ function PlaneCard({ w, classes }: { w: AirportWeek; classes: Props["classes"] }
             💥
           </span>
         ) : (
-          w.modelId ? <PlaneThumb model={w.modelId} seed={w.key} alt={w.modelName ?? "Plane"} war={w.war} /> : <PlaneGlyph size={0} color="#c4c4bd" />
+          w.modelId ? <PlaneThumb model={w.modelId} seed={w.seed} alt={w.modelName ?? "Plane"} war={w.war} /> : <PlaneGlyph size={0} color="#c4c4bd" />
         )}
         <div style={{ minWidth: 0, flex: "1 1 140px" }}>
           <div className="big" style={{ overflowWrap: "anywhere" }}>{w.planeName ?? "Empty gate"}</div>

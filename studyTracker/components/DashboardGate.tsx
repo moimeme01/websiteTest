@@ -9,6 +9,8 @@ import WeekDeparture from "./WeekDeparture";
 import { api } from "@/lib/client";
 import type { WeekRecap } from "@/lib/recap";
 import ChatBox from "./ChatBox";
+import PaintShop from "./PaintShop";
+import type { Paint } from "@/lib/paint";
 import { useGateChat } from "./useGateChat";
 import { useSocial } from "./SocialProvider";
 import { useTimer } from "./TimerProvider";
@@ -27,6 +29,9 @@ type Props = {
   baseMs: number;
   classes: BuildClass[];
   weekKey: string;
+  /** The week with the paint of my plane, and that paint (lib/paint.ts). */
+  seed: string;
+  paint: Paint | null;
   weekStartIso: string;
   status: "building" | "parked" | "closed";
   daysLeft: number;
@@ -37,7 +42,7 @@ type Props = {
   /** Gate next to mine, where friends park. */
   nextCode: string | null;
   /** Last week's gate and its numbers, for the departure that opens a new week. */
-  prev?: { key: string; code: string; modelId: string | null; tier: number; war: WarTag | null; className: string; modelName: string; registration: string; recap: WeekRecap | null } | null;
+  prev?: { key: string; seed: string; code: string; modelId: string | null; tier: number; war: WarTag | null; className: string; modelName: string; registration: string; recap: WeekRecap | null } | null;
   /** That departure was already played (on any device). */
   departed?: boolean;
 };
@@ -50,7 +55,7 @@ let closedNow = "";
  * the plane of the class you reached, at a gate equipped for it. The next
  * plane is assembled in the hangar (focus mode); its progress is the bar below.
  */
-export default function DashboardGate({ user, baseMs, classes, weekKey, weekStartIso, status, daysLeft, gateCode, nextCode, war = null, holiday = null, prev = null, departed = false }: Props) {
+export default function DashboardGate({ user, baseMs, classes, weekKey, seed, paint, weekStartIso, status, daysLeft, gateCode, nextCode, war = null, holiday = null, prev = null, departed = false }: Props) {
   const K_EMPTY = `airport.gate.empty.${user}`;
   const K_ARRIVED = `airport.gate.arrived.${user}`;
   const K_PLANE = `airport.gate.plane.${user}`;
@@ -70,11 +75,12 @@ export default function DashboardGate({ user, baseMs, classes, weekKey, weekStar
   const modelName = model ? getModel(model, g.current?.size ?? 1).name : null;
   const pct = p.next ? Math.min(100, ((p.piecesDone + p.pieceFrac) / p.pieces) * 100) : 100;
 
-  const base: GateScene = { status, model, tier, seed: weekKey, code: gateCode, war };
+  const base: GateScene = { status, model, tier, seed, code: gateCode, war };
   // No plane yet: last week's ground services wait in the waiting area.
   const fleet = !model && prev?.modelId && gateCode && status === "building";
   const scene: GateScene = fleet ? { ...base, model: prev!.modelId, tier: prev!.tier, anim: PARKED } : base;
   const [play, setPlay] = useState<GatePlay | null>(null);
+  const [painting, setPainting] = useState(false);
   const [caption, setCaption] = useState("");
   /** The running session finished a bigger plane. */
   const finished = live && !!p.current && !!g.current && placed && p.current.id !== g.current.id;
@@ -175,7 +181,7 @@ export default function DashboardGate({ user, baseMs, classes, weekKey, weekStar
   const visitor = visitors.find((v) => v.username === guest) ?? visitors[0] ?? null;
   const duo = !!visitor && !play && !away && !!gateCode;
   const chat = useGateChat(duo ? visitor.username : null, false);
-  const mine: GatePlane = { model, tier, seed: weekKey, war, paint: war, className: party ? HOLIDAY_PLANE : g.current?.name ?? null, modelName, code: gateCode, nextCode, hoursMs: baseMs };
+  const mine: GatePlane = { model, tier, seed, war, paint: war, className: party ? HOLIDAY_PLANE : g.current?.name ?? null, modelName, code: gateCode, nextCode, hoursMs: baseMs };
   useEffect(() => {
     if (!visitors.length) setAway(false);
   }, [visitors.length]);
@@ -192,7 +198,7 @@ export default function DashboardGate({ user, baseMs, classes, weekKey, weekStar
           departure={{
             recap: prev.recap,
             plane: prev,
-            from: { status: "parked", model: prev.modelId, tier: prev.tier, seed: prev.key, code: prev.code, war: prev.war },
+            from: { status: "parked", model: prev.modelId, tier: prev.tier, seed: prev.seed, code: prev.code, war: prev.war },
             to: { ...base, status: "building", model: prev.modelId, tier: prev.tier },
           }}
           onClose={closeDeparture}
@@ -208,13 +214,36 @@ export default function DashboardGate({ user, baseMs, classes, weekKey, weekStar
           <b>{holiday!.period}</b> Enjoy the break. The {party.name.toLowerCase()} is at your gate, and it only comes for the holidays.
         </div>
       )}
-      <div id="gate-hero" className="gate-hero">
+      {painting && (
+        <PaintShop
+          paint={paint}
+          model={model && !war && !party ? model : null}
+          note={war ? "Your airport is at war: this week's plane keeps its army paint. Your colours come back after it." : party ? "The holiday plane keeps its own paint. Your colours are on your next plane." : null}
+          onClose={() => setPainting(false)}
+        />
+      )}
+      <div
+        id="gate-hero"
+        className="gate-hero"
+        onClick={(e) => {
+          // A click on the plane, in the middle of the picture. The button does the same for the keyboard.
+          if (!(e.target instanceof HTMLCanvasElement) || !model || play || duo) return;
+          const r = e.target.getBoundingClientRect();
+          const [x, y] = [(e.clientX - r.left) / r.width, (e.clientY - r.top) / r.height];
+          if (Math.hypot((x - 0.58) / 0.2, (y - 0.55) / 0.2) < 1) setPainting(true);
+        }}
+      >
         {play && (
           <button type="button" className="btn ghost gate-skip" onClick={() => { if (play.kind === "arrive" || model) localStorage.setItem(K_ARRIVED, weekKey); setPlay(null); }}>
             Skip
           </button>
         )}
         {play && <div className="gate-caption" role="status">{play.kind === "swap" ? caption : "Your plane is taxiing to the gate"}</div>}
+        {!play && gateCode && (
+          <button type="button" className={`btn ghost sm gate-paint${duo ? " up" : ""}`} onClick={() => setPainting(true)}>
+            Paint your plane
+          </button>
+        )}
         {duo ? (
           <GateDuo
             key={visitor.username}

@@ -16,7 +16,7 @@ export function PlaneIcon({ size = 22 }: { size?: number }) {
 
 const S = { fill: "none", stroke: "currentColor", strokeWidth: 2, strokeLinecap: "round" as const, strokeLinejoin: "round" as const };
 
-/** Simple, recognisable icons: home, list, control tower, chart, book, gear. */
+/** Simple, recognisable icons: home, list, control tower, chart, book, two gears. */
 const ICONS: Record<string, React.ReactNode> = {
   "/": (
     <svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true" {...S}>
@@ -69,9 +69,11 @@ const ICONS: Record<string, React.ReactNode> = {
     </svg>
   ),
   "/settings": (
-    <svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true" {...S}>
-      <circle cx="12" cy="12" r="3" />
-      <path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1L7 17M17 7l2.1-2.1" />
+    <svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true" {...S} strokeWidth={1.6}>
+      <path d="M14.2 16.0L16.1 17.0L15.4 18.9L13.3 18.2L11.9 19.6L12.6 21.7L10.7 22.4L9.7 20.5L7.7 20.5L6.7 22.4L4.8 21.7L5.5 19.6L4.1 18.2L2.0 18.9L1.3 17.0L3.2 16.0L3.2 14.0L1.3 13.0L2.0 11.1L4.1 11.8L5.5 10.4L4.8 8.3L6.7 7.6L7.7 9.5L9.7 9.5L10.7 7.6L12.6 8.3L11.9 10.4L13.3 11.8L15.4 11.1L16.1 13.0L14.2 14.0z" />
+      <circle cx="8.7" cy="15" r="2.3" />
+      <path d="M21.8 6.3L23.2 7.1L22.4 8.6L20.9 7.8L19.6 8.6L19.6 10.2L17.8 10.2L17.8 8.6L16.5 7.8L15.0 8.6L14.2 7.1L15.6 6.3L15.6 4.7L14.2 3.9L15.0 2.4L16.5 3.2L17.8 2.4L17.8 0.8L19.6 0.8L19.6 2.4L20.9 3.2L22.4 2.4L23.2 3.9L21.8 4.7z" />
+      <circle cx="18.7" cy="5.5" r="0.9" />
     </svg>
   ),
 };

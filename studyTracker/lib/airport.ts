@@ -4,6 +4,7 @@ import { liveryFor } from "@/config/airlines";
 import { DEFAULT_TERMINALS } from "@/config/airport";
 import { finishedSessions, getSettings, planeClasses, type SchoolYear, type Session, type Settings } from "./data";
 import { holidayFor, type HolidayTag } from "./holiday";
+import { paintOf, seedOf } from "./paint";
 import { warFor, warPeriods, type WarTag } from "./war";
 import { addDays, dayKey, fmtWeekRange, MONTH_NAMES, parseDay, weekStart } from "./time";
 
@@ -11,6 +12,8 @@ export type WeekStatus = "future" | "unopened" | "building" | "parked" | "wreck"
 
 export type AirportWeek = {
   key: string; // Monday yyyy-mm-dd
+  /** The key with the paint its owner chose for that week, see lib/paint.ts. */
+  seed: string;
   number: number; // week number inside the school year (1 = first week of Terminal 1)
   range: string;
   terminal: number;
@@ -147,9 +150,11 @@ export function buildYear(year: SchoolYear, opts: { sessions: Session[]; setting
       }
       const war = holiday ? null : warFor(key, periods);
       const mdl = holiday ? HOLIDAY_MODELS[holiday.season] : cls ? modelFor(cls.id, key, !!war) : null;
-      const lv = mdl ? liveryFor(key, mdl, war) : null;
+      const seed = seedOf(key, paintOf(key, settings.paints));
+      const lv = mdl ? liveryFor(seed, mdl, war) : null;
       const w: AirportWeek = {
         key,
+        seed,
         number: weekNo,
         range: fmtWeekRange(m),
         terminal: t.index,

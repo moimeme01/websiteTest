@@ -4,8 +4,8 @@
  * The sound never leaves this server: it arrives already filtered from the
  * browser of the sender, is kept as a file in data/voice/, and is only given to
  * the people who were at the zone when it was sent. A message of the lounge is
- * only for the people in the lounge, and only during that break. After one day the file and
- * its line in the database are erased.
+ * only for the people in the lounge, and only during that break. At midnight the
+ * file and its line in the database are erased (lib/diary.ts counts it first).
  */
 import fs from "node:fs";
 import path from "node:path";
@@ -13,7 +13,8 @@ import { DB_PATH, db, visibleUser } from "./db";
 import { HttpError, type User } from "./auth";
 import { getSettings } from "./data";
 import { islandOf, listeners, loungeSince, zoneGroup } from "./friends-zone";
-import { VOICE_KEEP_MS, VOICE_MAX_S, VOICE_RATE } from "@/config/voice";
+import { startOfDay } from "./time";
+import { VOICE_MAX_S, VOICE_RATE } from "@/config/voice";
 
 export type VoiceMessage = { id: number; username: string; name: string; mine: boolean; /** From the gates of the friends' zone: it never plays by itself, it waits in the radio. */ quiet: boolean; /** Their gate at that time: it gives the colour. */ gate: number; /** Length of the message. */ ms: number; /** Loudness from start to end, each 0–9. */ peaks: string; at: number };
 
@@ -22,19 +23,18 @@ const fileOf = (id: number) => path.join(DIR, `${id}.wav`);
 const PEAKS = 44;
 const HEAD = 44;
 
-/** What I may play where I am now: the messages of the lounge from this break, or those of the gates (SQL on `voice_messages v`). */
+/** What I may play where I am now: the messages of the lounge, or those of the gates (SQL on `voice_messages v`). */
 function here(uid: number) {
-  const since = loungeSince(uid);
   // Each island has its own radio.
-  return `v.island IS ${islandOf(uid) ?? "NULL"} AND ${since === null ? "v.lounge = 0" : `v.lounge = 1 AND v.at >= ${Math.round(since)}`}`;
+  return `v.island IS ${islandOf(uid) ?? "NULL"} AND v.lounge = ${loungeSince(uid) === null ? 0 : 1}`;
 }
 
-/** Everything I may still play: what was sent while I was there, less than a day ago. */
+/** Everything I may still play: what was sent while I was there, today. */
 export function voicesFor(uid: number): VoiceMessage[] {
   return (
     db()
-      .prepare(`SELECT v.id, v.from_id, v.gate, v.ms, v.peaks, v.at, v.lounge = 0 AND v.island IS NULL quiet, u.username, u.name FROM voice_messages v JOIN voice_heard h ON h.voice_id = v.id AND h.user_id = ? JOIN users u ON u.id = v.from_id WHERE v.at > ? AND ${here(uid)} AND ${visibleUser()} ORDER BY v.id DESC LIMIT 60`)
-      .all(uid, Date.now() - VOICE_KEEP_MS) as { id: number; from_id: number; gate: number; ms: number; peaks: string; at: number; quiet: number; username: string; name: string }[]
+      .prepare(`SELECT v.id, v.from_id, v.gate, v.ms, v.peaks, v.at, v.lounge = 0 AND v.island IS NULL quiet, u.username, u.name FROM voice_messages v JOIN voice_heard h ON h.voice_id = v.id AND h.user_id = ? JOIN users u ON u.id = v.from_id WHERE v.at >= ? AND ${here(uid)} AND ${visibleUser()} ORDER BY v.id DESC LIMIT 60`)
+      .all(uid, startOfDay(new Date()).getTime()) as { id: number; from_id: number; gate: number; ms: number; peaks: string; at: number; quiet: number; username: string; name: string }[]
   )
     .reverse()
     .map(({ from_id, ...v }) => ({ ...v, quiet: !!v.quiet, mine: from_id === uid }));
@@ -88,7 +88,7 @@ export function sendVoice(me: User, wav: Buffer) {
 
 /** The sound of a message, only for the people who were there. */
 export function voiceSound(uid: number, id: number): Buffer {
-  const row = db().prepare(`SELECT 1 FROM voice_messages v JOIN voice_heard h ON h.voice_id = v.id WHERE v.id = ? AND h.user_id = ? AND v.at > ? AND ${here(uid)}`).get(id, uid, Date.now() - VOICE_KEEP_MS);
+  const row = db().prepare(`SELECT 1 FROM voice_messages v JOIN voice_heard h ON h.voice_id = v.id WHERE v.id = ? AND h.user_id = ? AND v.at >= ? AND ${here(uid)}`).get(id, uid, startOfDay(new Date()).getTime());
   try {
     if (row) return fs.readFileSync(fileOf(id));
   } catch {
@@ -97,29 +97,10 @@ export function voiceSound(uid: number, id: number): Buffer {
   throw new HttpError("This voice message was erased.", 404);
 }
 
-/** Erase what is older than a day, and every file that no longer has a line (a deleted account). */
+/** Erase what was said before today, and every file that no longer has a line (a deleted account). */
 export function eraseOldVoices(now = Date.now()) {
-  db().prepare("DELETE FROM voice_messages WHERE at <= ?").run(now - VOICE_KEEP_MS);
+  db().prepare("DELETE FROM voice_messages WHERE at < ?").run(startOfDay(new Date(now)).getTime());
   if (!fs.existsSync(DIR)) return;
   const kept = new Set((db().prepare("SELECT id FROM voice_messages").all() as { id: number }[]).map((r) => `${r.id}.wav`));
   for (const f of fs.readdirSync(DIR)) if (/^\d+\.wav$/.test(f) && !kept.has(f)) fs.rmSync(path.join(DIR, f), { force: true });
-}
-
-declare global {
-  // eslint-disable-next-line no-var
-  var __airportVoiceCleaner: ReturnType<typeof setInterval> | undefined;
-}
-/** Looks every minute, also when nobody uses the app (started by instrumentation.ts). */
-export function startVoiceCleaner() {
-  const look = () => {
-    try {
-      eraseOldVoices();
-    } catch (e) {
-      console.error("Voice messages could not be erased:", e);
-    }
-  };
-  clearInterval(globalThis.__airportVoiceCleaner);
-  globalThis.__airportVoiceCleaner = setInterval(look, 60_000);
-  globalThis.__airportVoiceCleaner.unref?.();
-  look();
 }

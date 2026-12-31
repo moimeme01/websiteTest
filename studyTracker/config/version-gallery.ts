@@ -55,6 +55,52 @@ const one = (name: string) => [{ name }];
 
 export const VERSIONS: Version[] = [
   {
+    version: "4.7",
+    previous: "4.6",
+    title: "A paint shop, logbooks and islands that stay",
+    features: [
+      {
+        title: "Paint your own plane",
+        tab: "Paint shop",
+        text: "Click your plane at the gate. Wear the colours of one of the 20 biggest airlines, or make your own: mix colours, choose a finish, a pattern and stripes, and place stickers and text where you want. Your friends see your paint too. During a blocus your plane keeps its army paint.",
+        examples: [
+          { name: "paint", label: "The paint shop" },
+          { name: "stickers", label: "The stickers" },
+          { name: "gate", label: "At your gate" },
+        ],
+        missing: "The airline of your plane was picked at random each week.",
+        href: { label: "Open the dashboard", to: "/" },
+      },
+      {
+        title: "Every day has a page in the logbook",
+        tab: "Logbook",
+        text: "Click the small book next to the radio, at the friends' zone. At midnight a new page is written: the hours of you and your friends, who studied the most, the longest session, the most messages, and a short recap of the radio. The best student of the day wears a crown. The recap is made on the server of this site by counting words, without any AI. You only read about messages that you could hear yourself.",
+        examples: one("logbook"),
+        missing: "The day was gone at midnight.",
+        href: { label: "Fly to the friends' zone", to: "/world" },
+      },
+      {
+        title: "A private island that stays",
+        tab: "Islands that stay",
+        text: "Start session, Private island, Keep this island: give it a name and choose who may come. It stays when everybody has left. You invite a friend once; after that they fly there when they like. Each of these islands has its own logbook, about its own people and what they studied there. Only its owner invites and removes people.",
+        examples: [
+          { name: "keep", label: "A new island" },
+          { name: "island", label: "Its own logbook" },
+        ],
+        missing: "A private island was gone when the last person left.",
+        href: { label: "Open the map", to: "/world" },
+      },
+    ],
+    also: [
+      "What you hear on the tower radio stays there until midnight, voice messages included, also when you leave and come back.",
+      "The lounge radio keeps its messages until midnight too. The next time, it starts with a short recap of the last day you were there.",
+      "The radio of an island starts closed, as the small walkie-talkie. Click it to open it.",
+      "On an island with friends, the username hangs under the name of each plane.",
+      "On the Admin page, each account shows its number of friends.",
+      "Settings has the classic icon with two gears.",
+    ],
+  },
+  {
     version: "4.6",
     previous: "4.5",
     title: "Private islands and photo postcards",

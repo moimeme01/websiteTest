@@ -1,3 +1,4 @@
+import { paintOf } from "./paint";
 import { finishedSessions, getSettings, listActivities, listCourses, planeClasses, type Session } from "./data";
 import { classFor, getYear, nextClass } from "./airport";
 import { weekRecap } from "./recap";
@@ -115,6 +116,8 @@ export function dashboardStats(uid: number) {
       modelName: current?.modelName ?? null,
       daysLeft,
       weekKey: current?.key ?? dayKey(wk),
+      seed: current?.seed ?? dayKey(wk),
+      paint: paintOf(dayKey(wk), settings.paints),
       weekStartIso: wk.toISOString(),
       status: (!current ? "closed" : current.status === "building" ? "building" : "parked") as "closed" | "building" | "parked",
       classes: planeClasses(settings).map((c) => ({ id: c.id, name: c.name, minHours: c.minHours, size: c.size })),
@@ -126,6 +129,7 @@ export function dashboardStats(uid: number) {
       prev: prevWeek
         ? {
             key: prevWeek.key,
+            seed: prevWeek.seed,
             code: prevWeek.code,
             className: prevWeek.planeName ?? "",
             modelName: prevWeek.modelName ?? "",

@@ -12,6 +12,7 @@ export default async function FocusPage() {
     <FocusView
       baseMs={s.plane.hoursMs}
       classes={s.plane.classes}
+      seed={s.plane.seed}
       weekKey={s.plane.weekKey}
       weekStartIso={s.plane.weekStartIso}
       status={s.plane.status}

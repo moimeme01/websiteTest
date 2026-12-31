@@ -11,7 +11,10 @@ import FlagPreview, { FlagIcon } from "@/components/FlagPreview";
 import PlaneThumb from "@/components/PlaneThumb";
 import { HOLIDAY_MODELS, PLANE_MODELS, WAR_MODELS, type PlaneModel } from "@/config/plane-models";
 import { holidayFor, seasonOf, type HolidayPeriod } from "@/lib/holiday";
-import { DEFAULT_BRANCHES, warPeriods, type BlocusPeriod } from "@/lib/war";
+import PaintShop from "@/components/PaintShop";
+import { lookOf, paintOf, seedOf } from "@/lib/paint";
+import { dayKey, weekStart } from "@/lib/time";
+import { DEFAULT_BRANCHES, warFor, warPeriods, type BlocusPeriod } from "@/lib/war";
 
 type Props = {
   account: AccountInfo;
@@ -43,7 +46,7 @@ export default function SettingsView({ account, settings, classes, terminalNames
       {tab === "Account" && <Account account={account} settings={settings} />}
       {tab === "Session" && <Session settings={settings} />}
       {tab === "Airport" && <Airport settings={settings} classes={classes} terminalNames={terminalNames} weekEnded={weekEnded} />}
-      {tab === "Hangar" && <Hangar classes={classes} blocus={warPeriods(settings)} />}
+      {tab === "Hangar" && <><MyPaint settings={settings} /><Hangar classes={classes} blocus={warPeriods(settings)} /></>}
       {tab === "Data" && <Data />}
     </>
   );
@@ -327,6 +330,33 @@ const ENGINE_TEXT: Record<PlaneModel["engines"]["kind"], string> = {
   internal: "jet in the body",
 };
 
+/** The paint of my planes. */
+function MyPaint({ settings }: { settings: Settings }) {
+  const [open, setOpen] = useState(false);
+  const week = dayKey(weekStart(new Date()));
+  const paint = paintOf(week, settings.paints);
+  const war = warFor(week, warPeriods(settings));
+  return (
+    <section className="card">
+      <div className="between wrap" style={{ alignItems: "center" }}>
+        <div className="row" style={{ gap: 18 }}>
+          <div style={{ width: 170 }}>
+            <PlaneThumb close model="a320" seed={seedOf(week, paint)} alt="" />
+          </div>
+          <div>
+            <h2 style={{ marginBottom: 4 }}>Your paint</h2>
+            <span className="lbl">{paint ? lookOf(paint).name : "A random airline every week"}</span>
+          </div>
+        </div>
+        <button type="button" className="btn" onClick={() => setOpen(true)}>
+          Paint your plane
+        </button>
+      </div>
+      {open && <PaintShop paint={paint} model={null} note={war ? "Your airport is at war: this week's plane keeps its army paint. Your colours come back after it." : null} onClose={() => setOpen(false)} />}
+    </section>
+  );
+}
+
 /** Every plane model in the game, by class, so you can see what each level brings. */
 function Hangar({ classes, blocus }: { classes: { id: string; name: string; minHours: number }[]; blocus: BlocusPeriod[] }) {
   const total = classes.reduce((n, c) => n + (PLANE_MODELS[c.id]?.length ?? 0), 0);
@@ -341,7 +371,7 @@ function Hangar({ classes, blocus }: { classes: { id: string; name: string; minH
         <span className="lbl">All {total} plane models</span>
       </div>
       <p className="muted" style={{ marginTop: -4, lineHeight: 1.5 }}>
-        Each week you get one of the models of the class you reach, in a random airline livery. The Airport page shows the ones you already have.
+        Each week you get one of the models of the class you reach, in the colours you chose, or in a random airline livery. The Airport page shows the ones you already have.
       </p>
       <div className="col" style={{ gap: 14 }}>
         {classes.map((c, ci) => (

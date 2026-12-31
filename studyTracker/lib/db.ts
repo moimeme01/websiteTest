@@ -262,6 +262,52 @@ function migrate(db: Database.Database) {
     // Only a number: it stays when the island is gone, so its messages never move to another place.
     if (!hasColumn(db, "voice_messages", "island")) db.exec("ALTER TABLE voice_messages ADD COLUMN island INTEGER");
 
+    if (!hasColumn(db, "zone_messages", "island")) {
+      db.exec("ALTER TABLE zone_messages ADD COLUMN island INTEGER");
+      // Where the older ones were said is not known: they are for the logbook only (-1 is no island).
+      db.exec("UPDATE zone_messages SET island = -1");
+    }
+
+    // The logbook, see lib/diary.ts. The hours are read from the sessions; only the recap of the radio is kept.
+    db.exec(`
+      CREATE TABLE IF NOT EXISTS diary (
+        user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        place INTEGER NOT NULL DEFAULT 0, -- the number of the island, 0: the friends' zone
+        day TEXT NOT NULL,           -- yyyy-mm-dd
+        radio TEXT NOT NULL,         -- JSON, see lib/radio-recap.ts
+        PRIMARY KEY (user_id, place, day)
+      ) WITHOUT ROWID;
+      CREATE TABLE IF NOT EXISTS diary_done (day TEXT PRIMARY KEY); -- the last day that was written
+      CREATE TABLE IF NOT EXISTS lounge_recaps (    -- the last recap of each lounge, shown on its radio
+        user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        place INTEGER NOT NULL,
+        day TEXT NOT NULL,
+        radio TEXT NOT NULL,
+        PRIMARY KEY (user_id, place)
+      ) WITHOUT ROWID;
+    `);
+    // The first build of 4.7 had one logbook for all places: it is the one of the friends' zone now.
+    if (!hasColumn(db, "diary", "place"))
+      db.exec(`
+        ALTER TABLE diary RENAME TO diary_old;
+        CREATE TABLE diary (
+          user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+          place INTEGER NOT NULL DEFAULT 0,
+          day TEXT NOT NULL,
+          radio TEXT NOT NULL,
+          PRIMARY KEY (user_id, place, day)
+        ) WITHOUT ROWID;
+        INSERT INTO diary (user_id, day, radio) SELECT user_id, day, radio FROM diary_old;
+        DROP TABLE diary_old;
+      `);
+
+    // A private island with a name stays when everybody has left. Its owner says who may come.
+    if (!hasColumn(db, "islands", "name")) db.exec("ALTER TABLE islands ADD COLUMN name TEXT; ALTER TABLE islands ADD COLUMN owner INTEGER REFERENCES users(id) ON DELETE SET NULL");
+    // `told`: they answered "Not now" to the pass on their screen. `seen`: the newest page of its logbook that they read.
+    if (!hasColumn(db, "island_guests", "told")) db.exec("ALTER TABLE island_guests ADD COLUMN told INTEGER NOT NULL DEFAULT 0; ALTER TABLE island_guests ADD COLUMN seen TEXT NOT NULL DEFAULT ''");
+    // The island with a name where this session was studied, for its logbook.
+    if (!hasColumn(db, "sessions", "island")) db.exec("ALTER TABLE sessions ADD COLUMN island INTEGER");
+
     // Every account has its own island: a shape (config/islands.ts) and a seed for its coast.
     if (!hasColumn(db, "users", "island_shape")) db.exec("ALTER TABLE users ADD COLUMN island_shape INTEGER; ALTER TABLE users ADD COLUMN island_seed INTEGER");
     giveIslands(db);

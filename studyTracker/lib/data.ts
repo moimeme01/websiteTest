@@ -1,3 +1,4 @@
+import { cleanPaint, type PaintFrom } from "./paint";
 import { DEFAULT_INTERVAL, INTERVALS, airport, type JourneyPlan } from "./journey";
 import { db, nowIso } from "./db";
 import { HttpError } from "./auth";
@@ -69,6 +70,8 @@ export type Settings = {
   journey: boolean;
   departure: string;
   milestoneMin: number;
+  /** The paint chosen for the planes, week by week, see lib/paint.ts. */
+  paints: PaintFrom[];
   /** Holiday periods, see lib/holiday.ts. */
   holidays: HolidayPeriod[];
   /** Last app version whose "What's new" the user has seen. */
@@ -77,6 +80,8 @@ export type Settings = {
   tourSeen: boolean;
   /** Monday of the week whose opening departure (recap of the week before) was played. */
   recapWeek: string;
+  /** The newest page of the logbook that was read, yyyy-mm-dd. */
+  diarySeen: string;
   /** What friends see: that you are studying right now, and which course. */
   shareStudying: boolean;
   shareCourse: boolean;
@@ -328,10 +333,12 @@ function defaults(): Settings {
     earlyEnds: {},
     blocus: [],
     blocusPast: [],
+    paints: [],
     holidays: [],
     seenVersion: "",
     tourSeen: false,
     recapWeek: "",
+    diarySeen: "",
     shareStudying: true,
     shareCourse: true,
     notifyFriends: true,
@@ -413,6 +420,9 @@ function clean<K extends keyof Settings>(key: K, v: unknown): unknown {
     case "holidays":
       if (!Array.isArray(v) || v.length > 20) throw bad();
       return v.map((p: HolidayPeriod) => ({ id: text(p.id, 80), name: text(p.name, 60), start: isDay(p.start) ? p.start : "", end: isDay(p.end) ? p.end : "" }));
+    case "paints":
+      if (!Array.isArray(v)) throw bad();
+      return v.filter((p: PaintFrom) => isDay(p?.from)).slice(-300).map((p: PaintFrom) => ({ from: p.from, paint: cleanPaint(p.paint) }));
     case "shareStudying":
     case "shareCourse":
     case "notifyFriends":
@@ -456,7 +466,7 @@ export function planeClasses(s: Settings) {
 export function wipeAll(uid: number) {
   db().transaction(() => {
     const { tourSeen } = getSettings(uid);
-    for (const t of ["sessions", "courses", "activities", "settings"]) db().prepare(`DELETE FROM ${t} WHERE user_id = ?`).run(uid);
+    for (const t of ["sessions", "courses", "activities", "settings", "diary", "lounge_recaps"]) db().prepare(`DELETE FROM ${t} WHERE user_id = ?`).run(uid);
     // The tour is shown once per account, also after a fresh start.
     if (tourSeen) saveSettings(uid, { ...defaults(), tourSeen });
   })();

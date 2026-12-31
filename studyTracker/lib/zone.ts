@@ -402,6 +402,9 @@ function truck(s: Iso, x: number, y: number, ang: number, c: RGB, kind: number) 
   parts.sort((p, q) => f.at(p.a, 0).reduce((u, v) => u + v) - f.at(q.a, 0).reduce((u, v) => u + v)).forEach((p) => p.g());
 }
 
+/** What tells two paint jobs apart. */
+const wears = (l: Livery) => Object.values(l.colors).join("") + l.airline.logo + (l.skin ? JSON.stringify(l.skin) : "");
+
 export type ZoneGuest = { gate: number; model: PlaneModel; livery: Livery; /** 0–1: trucks at the plane, bridge on the door. */ served: number; /** The plane itself stands there (otherwise it is on its way). */ here: boolean; /** Colour of the shirt, by the fire. */ shirt?: RGB; hair?: RGB; /** 0 at the plane, 1 on the rug. */ walk?: number; /** The colour of this person everywhere. */ color: RGB; /** Its plane has touched the runway and not left it: the building and the fire count this person. */ down: boolean };
 
 /** Seconds for the building or the fire to grow by one person. */
@@ -558,8 +561,8 @@ export function zoneThings(z: ZonePlan, kind: ZoneKind, k: number, guests: () =>
       const [px, py] = f.at(z.nose + m.length / 2, 0);
       const depth = px + py;
       if (g.here) {
-        const sp = keep(`p${g.gate}${m.id}`, () => planeSprite(m, g.livery, a + Math.PI, k, night).body);
-        const sh = keep(`s${g.gate}${m.id}`, () => planeSprite(m, g.livery, a + Math.PI, k, night).shade);
+        const sp = keep(`p${g.gate}${m.id}${wears(g.livery)}`, () => planeSprite(m, g.livery, a + Math.PI, k, night).body);
+        const sh = keep(`s${g.gate}${m.id}${wears(g.livery)}`, () => planeSprite(m, g.livery, a + Math.PI, k, night).shade);
         out.push({ x: px, y: py, depth: depth - 40, sprite: () => sh });
         out.push({ x: px, y: py, depth, sprite: () => sp });
       }
